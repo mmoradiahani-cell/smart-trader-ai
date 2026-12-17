@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101827">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Smart Trader AI</title>
+<style>
+:root{color-scheme:dark}body{margin:0;background:#101827;color:#eef3fb;font-family:Tahoma,Arial,sans-serif;padding:20px;line-height:1.8}
+main{max-width:760px;margin:auto}.card{background:#1b293b;border:1px solid #34445a;border-radius:16px;padding:16px;margin:14px 0}
+h1{font-size:25px}input,button{font:inherit;padding:10px;border-radius:9px;border:1px solid #53657c;background:#0f1b2b;color:white;margin:4px}
+button{background:#2463eb;border:0}small{color:#aab8ca}.warning{color:#ffd27a}
+</style>
+</head>
+<body><main>
+<h1>Smart Trader AI</h1>
+<p>دستیار آزمایشی تحلیل و مدیریت معاملات</p>
+<div class="card"><h3>وضعیت اتصال</h3><p class="warning">ایزی‌تریدر: متصل نیست</p><small>این نسخه به حساب کارگزاری وصل نمی‌شود و سفارش واقعی ارسال نمی‌کند.</small></div>
+<div class="card"><h3>دیده‌بان نمادها</h3><input id="symbol" placeholder="نماد، مثلاً فولاد"><button onclick="addSymbol()">افزودن نماد</button><ul id="watch"></ul></div>
+<div class="card"><h3>محاسبه حجم معامله</h3>
+<label>سرمایه (تومان) <input id="capital" type="number" value="100000000"></label><br>
+<label>درصد ریسک <input id="risk" type="number" value="1" step=".1"></label><br>
+<label>قیمت ورود <input id="entry" type="number" value="1000"></label><br>
+<label>حد ضرر <input id="stop" type="number" value="950"></label><br>
+<button onclick="calc()">محاسبه</button><p id="result">اطلاعات را وارد کنید.</p></div>
+<div class="card"><h3>یادداشت معاملات</h3><textarea id="notes" rows="4" style="width:95%;background:#0f1b2b;color:white" placeholder="یادداشت خود را بنویسید"></textarea><button onclick="saveNotes()">ذخیره یادداشت</button><small id="saved"></small></div>
+<p><small>نسخه نمایشی v1 — داده زنده و اتصال کارگزاری در این نسخه فعال نیست. اطلاعات این برنامه در حافظه مرورگر همین دستگاه ذخیره می‌شود.</small></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let symbols=JSON.parse(localStorage.getItem('sta_symbols')||'[]');
+function render(){ $('watch').innerHTML=''; symbols.forEach(s=>{let li=document.createElement('li');li.textContent=s;$('watch').appendChild(li)})}
+function addSymbol(){let s=$('symbol').value.trim();if(s&&!symbols.includes(s)){symbols.push(s);localStorage.setItem('sta_symbols',JSON.stringify(symbols));render();$('symbol').value=''}}
+function calc(){let c=+$('capital').value,r=+$('risk').value/100,e=+$('entry').value,st=+$('stop').value;let riskMoney=c*r,loss=e-st;if(c<=0||r<=0||loss<=0){$('result').textContent='مقادیر را بررسی کنید؛ حد ضرر باید کمتر از قیمت ورود باشد.';return}let qty=Math.floor(riskMoney/loss);$('result').textContent='ریسک مجاز: '+riskMoney.toLocaleString('fa-IR')+' تومان | تعداد تقریبی: '+qty.toLocaleString('fa-IR')+' سهم'}
+function saveNotes(){localStorage.setItem('sta_notes',$('notes').value);$('saved').textContent='ذخیره شد.'}
+$('notes').value=localStorage.getItem('sta_notes')||'';render();
+if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}))}
+</script></body></html>
