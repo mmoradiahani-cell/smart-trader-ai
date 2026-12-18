@@ -1,21 +1,10 @@
-
 {
   "name": "Smart Trader AI",
   "short_name": "SmartTrader",
-  "description": "دستیار آزمایشی تحلیل بورس",
   "start_url": "./",
-  "scope": "./",
   "display": "standalone",
   "background_color": "#101827",
   "theme_color": "#101827",
   "lang": "fa",
-  "dir": "rtl",
-  "icons": [
-    {
-      "src": "./icons/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    }
-  ]
+  "dir": "rtl"
 }
