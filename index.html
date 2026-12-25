@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.0.5</title>
+  <title>Smart Trader AI v6.0.6</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -125,7 +125,7 @@
   <section class="card">
     <h3>وضعیت اتصال</h3>
     <p class="success">اتصال مستقیم به API عمومی TSETMC</p>
-    <p class="warning">داده‌ها تاریخی هستند؛ قیمت لحظه‌ای و ارسال سفارش فعال نیست.</p>
+    <p class="warning">تاریخچه شاخص‌ها روزانه است؛ پهنای بازار از آخرین تصویر قابل‌دریافت بازار محاسبه می‌شود. قیمت لحظه‌ای پیوسته و ارسال سفارش فعال نیست.</p>
     <small>تشخیص پول هوشمند در این نسخه یک مدل غربالگری احتمالی است و باید با آزمون تاریخی ارزیابی شود.</small>
   </section>
 
@@ -273,13 +273,14 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.0.5 | منبع: API عمومی TSETMC | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.0.6 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
 'use strict';
 
 const API_BASE = 'https://cdn.tsetmc.com/api';
+const WEBGW_BASE = 'https://webgw.tse.ir/InstrumentProvider/api/v1';
 const CLIENT_HISTORY_DAYS = 10;
 const $ = (id) => document.getElementById(id);
 
@@ -711,6 +712,133 @@ function calculateMarketInvestorFlow(payload, equities, snapshotDate) {
   return result;
 }
 
+function objectField(source, candidates) {
+  if (!source || typeof source !== 'object') return undefined;
+  const entries = Object.entries(source);
+  for (const candidate of candidates) {
+    const target = String(candidate).toLowerCase();
+    const found = entries.find(([key]) => String(key).toLowerCase() === target);
+    if (found) return found[1];
+  }
+  return undefined;
+}
+
+function nestedNumeric(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'object') {
+    for (const key of ['value', 'Value', 'amount', 'Amount', 'price', 'Price', 'number', 'Number']) {
+      if (value[key] !== undefined && value[key] !== null && value[key] !== '') {
+        const result = nestedNumeric(value[key]);
+        if (result !== null) return result;
+      }
+    }
+    return null;
+  }
+  const normalized = String(value)
+    .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
+    .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
+    .replace(/[٬،,\s]/g, '');
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function webgwNumber(row, keys) {
+  return nestedNumeric(objectField(row, keys));
+}
+
+function responseItems(payload, keys = ['Items', 'items', 'ItemsList', 'itemsList', 'data', 'Data']) {
+  if (Array.isArray(payload)) return payload;
+  for (const key of keys) {
+    if (Array.isArray(payload?.[key])) return payload[key];
+  }
+  return [];
+}
+
+function normalizeWebGwCash(payload) {
+  const raw = responseItems(payload);
+  const rows = [];
+  const diagnostics = { rawCount: raw.length, validIsin: 0, validPrice: 0, active: 0, missingPrice: 0, inactive: 0 };
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const isin = String(objectField(item, ['instrumentId', 'instrumentID', 'isin', 'cIsin']) ?? '').trim().toUpperCase();
+    if (!isin || isin.length < 10) continue;
+    diagnostics.validIsin += 1;
+
+    const close = webgwNumber(item, ['closingPrice', 'closingprice', 'pClosing', 'close']);
+    const previousRaw = webgwNumber(item, ['yesterdayPrice', 'priceYesterday', 'previousPrice']);
+    const changeRaw = webgwNumber(item, ['closingPriceChange', 'closingpricechange', 'priceChange', 'change']);
+    const changePct = webgwNumber(item, ['closingPriceChangePercent', 'closingpricechangepercent', 'priceChangePercent', 'changePercent']);
+    let previous = previousRaw;
+    if (!(previous > 0) && close > 0 && changeRaw !== null) previous = close - changeRaw;
+    if (!(previous > 0) && close > 0 && changePct !== null && changePct > -100) previous = close / (1 + changePct / 100);
+
+    const volume = webgwNumber(item, ['tradeVolume', 'volume', 'qTotTran5J']);
+    const value = webgwNumber(item, ['tradeValue', 'value', 'qTotCap']);
+    const trades = webgwNumber(item, ['tradeCount', 'tradecount', 'zTotTran', 'count']);
+    if (!(close > 0) || !(previous > 0)) {
+      diagnostics.missingPrice += 1;
+      continue;
+    }
+    diagnostics.validPrice += 1;
+    const active = (trades !== null && trades > 0) || (volume !== null && volume > 0) || (value !== null && value > 0);
+    if (!active) {
+      diagnostics.inactive += 1;
+      continue;
+    }
+    diagnostics.active += 1;
+    const change = changeRaw !== null ? changeRaw : close - previous;
+    rows.push({
+      insCode: null,
+      isin,
+      symbol: String(objectField(item, ['instrumentName', 'instrument_Name', 'symbol', 'shortName']) ?? ''),
+      market: String(objectField(item, ['marketname', 'marketName', 'markettypeName', 'marketTypeName']) ?? 'بازار نقدی'),
+      close,
+      previous,
+      volume: volume ?? 0,
+      value: value ?? 0,
+      trades: trades ?? 0,
+      change
+    });
+  }
+  return { rows, diagnostics };
+}
+
+function normalizeMarketSummary(payload) {
+  let source = payload;
+  for (const key of ['marketSummary', 'MarketSummary', 'data', 'Data', 'result', 'Result']) {
+    if (source && typeof source[key] === 'object' && source[key] !== null) { source = source[key]; break; }
+  }
+  const tradeValue = webgwNumber(source, ['tradevalue', 'tradeValue', 'totalTradeValue']);
+  const tradeVolume = webgwNumber(source, ['tradevolume', 'tradeVolume', 'totalTradeVolume']);
+  const tradeCount = webgwNumber(source, ['tradecount', 'tradeCount', 'totalTradeCount']);
+  const marketValue = webgwNumber(source, ['marketvalue', 'marketValue', 'totalMarketValue']);
+  return { tradeValue, tradeVolume, tradeCount, marketValue, available: [tradeValue, tradeVolume, tradeCount].some(value => value !== null && value > 0) };
+}
+
+async function fetchWebGwJson(path, timeoutMs = 18000) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${WEBGW_BASE}${path}`, {
+      method: 'GET',
+      mode: 'cors',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal
+    });
+    if (!response.ok) throw new Error(`درگاه tse.ir پاسخ HTTP ${response.status} داد.`);
+    const text = await response.text();
+    return JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch (error) {
+    if (error.name === 'AbortError') throw new Error('مهلت دریافت از درگاه tse.ir تمام شد.');
+    if (error instanceof TypeError) throw new Error('مرورگر نتوانست پاسخ درگاه tse.ir را بخواند؛ احتمال محدودیت CORS یا دسترسی شبکه وجود دارد.');
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 function renderMarketIndexData(mainRow, equalRow, mainHistory, equalHistory) {
   const mainIndicators = calculateIndicators(mainHistory);
   const equalIndicators = calculateIndicators(equalHistory);
@@ -835,6 +963,7 @@ async function loadMarketOverview() {
     let equities = [];
     let marketFeedSource = '';
     let marketFeedDiagnostics = null;
+    let cdnWatchWarning = '';
     try {
       const marketWatchPath = '/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&paperTypes%5B0%5D=1&paperTypes%5B1%5D=2&paperTypes%5B2%5D=3&paperTypes%5B3%5D=4&paperTypes%5B4%5D=5&paperTypes%5B5%5D=6&paperTypes%5B6%5D=7&paperTypes%5B7%5D=8&paperTypes%5B8%5D=9&showTraded=false&withBestLimits=false&hEven=0&RefID=0';
       const watchPayload = await api(marketWatchPath);
@@ -845,13 +974,56 @@ async function loadMarketOverview() {
         marketFeedSource = 'دیده‌بان بازار TSETMC';
         if (watchNormalized.diagnostics.dateMismatch > 0) warnings.push(`${fa(watchNormalized.diagnostics.dateMismatch, 0)} ردیف فید دیده‌بان با تاریخ فعالیت بازار تطبیق نداشت و از محاسبه کنار گذاشته شد.`);
       } else {
-        warnings.push(`فید دیده‌بان بازار برای محاسبه پهنا کافی نبود (خام: ${fa(watchNormalized.diagnostics.rawCount, 0)}؛ کد معتبر: ${fa(watchNormalized.diagnostics.validCode, 0)}؛ سهام عادی: ${fa(watchNormalized.diagnostics.commonStockType, 0)}؛ تاریخ مفقود ردیف: ${fa(watchNormalized.diagnostics.dateMissing, 0)}؛ تاریخ متفاوت: ${fa(watchNormalized.diagnostics.dateMismatch, 0)}؛ مظنه معتبر: ${fa(watchNormalized.diagnostics.activeQuote, 0)}؛ بدون مظنه: ${fa(watchNormalized.diagnostics.missingQuote, 0)}؛ بدون معامله: ${fa(watchNormalized.diagnostics.inactive, 0)}).`);
+        cdnWatchWarning = `فید آزمایشی CDN برای محاسبه پهنا کافی نبود (خام: ${fa(watchNormalized.diagnostics.rawCount, 0)}؛ کد معتبر: ${fa(watchNormalized.diagnostics.validCode, 0)}؛ سهام عادی: ${fa(watchNormalized.diagnostics.commonStockType, 0)}؛ تاریخ مفقود ردیف: ${fa(watchNormalized.diagnostics.dateMissing, 0)}؛ تاریخ متفاوت: ${fa(watchNormalized.diagnostics.dateMismatch, 0)}؛ مظنه معتبر: ${fa(watchNormalized.diagnostics.activeQuote, 0)}؛ بدون مظنه: ${fa(watchNormalized.diagnostics.missingQuote, 0)}؛ بدون معامله: ${fa(watchNormalized.diagnostics.inactive, 0)}).`;
       }
     } catch (error) {
       warnings.push(`دریافت دیده‌بان بازار ناموفق بود: ${error.message}`);
     }
 
-    // Fallback for historical snapshots when the market-watch feed is unavailable.
+    // Primary fallback: official tse.ir gateway provides a dedicated cash-equity
+    // market watch with nested numeric fields (value/state), unlike the experimental CDN feed.
+    let marketSummary = null;
+    let webgwCashDiagnostics = null;
+    if (equities.length < 100) {
+      try {
+        const [cashResult, summaryResult] = await Promise.allSettled([
+          fetchWebGwJson('/MarketWatch/MarketWatchCash/fa'),
+          fetchWebGwJson('/Instrument/MarketSummary/fa')
+        ]);
+        if (cashResult.status === 'fulfilled') {
+          const normalizedWebGw = normalizeWebGwCash(cashResult.value);
+          webgwCashDiagnostics = normalizedWebGw.diagnostics;
+          if (normalizedWebGw.rows.length >= 100) {
+            equities = normalizedWebGw.rows;
+            marketFeedSource = 'دیده‌بان نقدی درگاه رسمی tse.ir';
+          } else {
+            warnings.push(`دیده‌بان نقدی tse.ir داده کافی نداد (خام: ${fa(normalizedWebGw.diagnostics.rawCount, 0)}؛ ISIN معتبر: ${fa(normalizedWebGw.diagnostics.validIsin, 0)}؛ قیمت معتبر: ${fa(normalizedWebGw.diagnostics.validPrice, 0)}؛ دارای معامله: ${fa(normalizedWebGw.diagnostics.active, 0)}؛ قیمت نامعتبر: ${fa(normalizedWebGw.diagnostics.missingPrice, 0)}؛ بدون معامله: ${fa(normalizedWebGw.diagnostics.inactive, 0)}).`);
+          }
+        } else {
+          warnings.push(`دیده‌بان نقدی درگاه tse.ir دریافت نشد: ${cashResult.reason?.message || 'خطای نامشخص'}`);
+        }
+        if (summaryResult.status === 'fulfilled') {
+          marketSummary = normalizeMarketSummary(summaryResult.value);
+          if (!marketSummary.available) warnings.push('خلاصه معاملات درگاه tse.ir پاسخ داد، اما فیلدهای ارزش/حجم/تعداد معتبر نبودند.');
+        } else {
+          warnings.push(`خلاصه بازار tse.ir دریافت نشد: ${summaryResult.reason?.message || 'خطای نامشخص'}`);
+        }
+      } catch (error) {
+        warnings.push(`استفاده از درگاه رسمی tse.ir ناموفق بود: ${error.message}`);
+      }
+    } else {
+      // still request the official total-market summary when CDN cash watch is usable
+      try {
+        const summaryPayload = await fetchWebGwJson('/Instrument/MarketSummary/fa');
+        marketSummary = normalizeMarketSummary(summaryPayload);
+      } catch (error) {
+        warnings.push(`خلاصه بازار درگاه tse.ir دریافت نشد: ${error.message}`);
+      }
+    }
+
+    if (!equities.length && cdnWatchWarning) warnings.push(cdnWatchWarning);
+
+    // Fallback for historical snapshots when the live market-watch feeds are unavailable.
     if (!equities.length) {
       try {
         const archive = await api(`/ClosingPrice/GetInstrmentsHistoryInDay/${snapshotDate}`);
@@ -892,7 +1064,7 @@ async function loadMarketOverview() {
       );
     }
 
-    if (equities.length) {
+    if (equities.length && equities.some(row => row.insCode)) {
       try {
         const flowPayload = await api('/ClientType/GetClientTypeAll');
         const flows = calculateMarketInvestorFlow(flowPayload, equities, snapshotDate);
@@ -915,13 +1087,22 @@ async function loadMarketOverview() {
       } catch (error) {
         warnings.push(`جریان حقیقی/حقوقی کل بازار دریافت نشد: ${error.message}`);
       }
+    } else if (equities.length) {
+      $('marketFlowMetrics').replaceChildren(metric('جریان حقیقی/حقوقی بازار', 'شناسه عددی نمادها برای تطبیق داده حقیقی/حقوقی در فید دیده‌بان موجود نیست'));
+      warnings.push('پهنای بازار از دیده‌بان نقدی tse.ir قابل‌محاسبه شد، اما جریان حقیقی/حقوقی به نگاشت ISIN به InsCode نیاز دارد و فعلاً تجمیع نشد.');
     } else {
       $('marketFlowMetrics').replaceChildren(metric('جریان حقیقی/حقوقی بازار', 'به‌دلیل نبود آرشیو قابل‌تطبیق، قابل‌محاسبه نیست'));
     }
 
-    // MarketOverview can be empty; if so, use the ordinary-share sums above
-    // and label them accurately rather than showing them as total market values.
-    if (overviewRowsWithActivity.length) {
+    // Prefer the tse.ir MarketSummary for whole-market turnover; otherwise use
+    // CDN MarketOverview, then accurately-labelled cash-equity totals.
+    if (marketSummary?.available) {
+      $('marketBreadthMetrics').append(
+        metric('ارزش معاملات کل بازار (درگاه tse.ir)', marketSummary.tradeValue > 0 ? toman(marketSummary.tradeValue) : 'داده در دسترس نیست', marketSummary.tradeValue > 0 ? 'تومان' : ''),
+        metric('حجم معاملات کل بازار (درگاه tse.ir)', marketSummary.tradeVolume > 0 ? fa(marketSummary.tradeVolume, 0) : 'داده در دسترس نیست', marketSummary.tradeVolume > 0 ? 'سهم' : ''),
+        metric('تعداد معاملات کل بازار (درگاه tse.ir)', marketSummary.tradeCount > 0 ? fa(marketSummary.tradeCount, 0) : 'داده در دسترس نیست', marketSummary.tradeCount > 0 ? 'معامله' : '')
+      );
+    } else if (overviewRowsWithActivity.length) {
       const turnover = overviewRowsWithActivity.reduce((sum, item) => sum + (readOverview(item, 'marketActivityQTotCap') ?? 0), 0);
       const volume = overviewRowsWithActivity.reduce((sum, item) => sum + (readOverview(item, 'marketActivityQTotTran') ?? 0), 0);
       const count = overviewRowsWithActivity.reduce((sum, item) => sum + (readOverview(item, 'marketActivityZTotTran') ?? 0), 0);
@@ -930,10 +1111,10 @@ async function loadMarketOverview() {
         metric('حجم معاملات کل بورس و فرابورس', fa(volume, 0), 'سهم'),
         metric('تعداد معاملات کل بورس و فرابورس', fa(count, 0), 'معامله')
       );
-    } else if (!breadth || !(breadth.totalValue > 0 || breadth.totalVolume > 0 || breadth.totalTrades > 0)) {
-      warnings.push('خلاصه معاملات کل بازار و جمع معاملات سهام عادی هر دو در دسترس نبودند؛ مقادیر ناموجود نمایش داده شدند.');
+    } else if (breadth && (breadth.totalValue > 0 || breadth.totalVolume > 0 || breadth.totalTrades > 0)) {
+      warnings.push('خلاصه کل بازار در دسترس نبود؛ فقط جمع معاملات بازار نقدی سهام نمایش داده شد و صندوق‌ها/اوراق را پوشش نمی‌دهد.');
     } else {
-      warnings.push('خلاصه کل بورس و فرابورس در دسترس نبود؛ فقط جمع معاملات سهام عادی نمایش داده شد و صندوق‌ها/اوراق را پوشش نمی‌دهد.');
+      warnings.push('خلاصه معاملات کل بازار و جمع معاملات سهام هر دو در دسترس نبودند؛ مقادیر ناموجود نمایش داده شدند.');
     }
 
     $('marketWarnings').textContent = warnings.length
