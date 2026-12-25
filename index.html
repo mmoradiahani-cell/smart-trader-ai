@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.0.4</title>
+  <title>Smart Trader AI v6.0.5</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -273,7 +273,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.0.4 | منبع: API عمومی TSETMC | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.0.5 | منبع: API عمومی TSETMC | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -569,43 +569,84 @@ function normalizeOrdinaryEquities(payload, targetDate) {
 }
 
 function normalizeMarketWatchEquities(payload, targetDate) {
+  // GetMarketWatch is a current market snapshot. Its rows do not consistently
+  // carry a per-instrument dEven; use MarketOverview's activity date as the
+  // timestamp for the snapshot, and only enforce a row date when one exists.
   const raw = responseArray(payload, ['marketwatch']);
   const rows = [];
   const seen = new Set();
   const diagnostics = {
-    rawCount: raw.length, validCode: 0, commonStockType: 0,
-    dateMatched: 0, dateMissing: 0, targetDate: String(targetDate)
+    rawCount: raw.length,
+    validCode: 0,
+    commonStockType: 0,
+    dateMatched: 0,
+    dateMissing: 0,
+    dateMismatch: 0,
+    activeQuote: 0,
+    missingQuote: 0,
+    inactive: 0,
+    validFlow: 0,
+    targetDate: String(targetDate)
   };
+
   raw.forEach((row) => {
     if (!row || typeof row !== 'object') return;
     const code = String(row.insCode ?? row.inscode ?? '');
     if (!/^\d{8,20}$/.test(code) || seen.has(code)) return;
     diagnostics.validCode += 1;
-    // yVal=300 denotes ordinary shares; rights, fund units, debt and derivatives are excluded.
+
+    // yVal=300 is the instrument type for ordinary shares. flow identifies
+    // the market/board, not the asset type; do not confuse the two fields.
     if (Number(row.yVal) !== 300) return;
     diagnostics.commonStockType += 1;
-    const flow = Number(row.flow);
-    if (![0, 1, 2, 4, 19].includes(flow)) return;
+
     const rawDate = row.dEven ?? row.DEven ?? row.date;
-    const rowDate = rawDate == null ? '' : String(rawDate);
-    if (!/^\d{8}$/.test(rowDate)) {
+    const rowDateText = rawDate == null ? '' : String(rawDate).trim();
+    const rowDateDigits = rowDateText.replace(/\D/g, '');
+    if (/^\d{8}$/.test(rowDateDigits) && rowDateDigits !== '00000000') {
+      if (rowDateDigits !== String(targetDate)) {
+        diagnostics.dateMismatch += 1;
+        return;
+      }
+      diagnostics.dateMatched += 1;
+    } else {
+      // Normal for this snapshot endpoint: no individual date is supplied.
       diagnostics.dateMissing += 1;
+    }
+
+    const flow = Number(row.flow);
+    if (Number.isFinite(flow)) diagnostics.validFlow += 1;
+    const close = firstFinite(row, ['pClosing', 'pc', 'close']);
+    const priceChange = firstFinite(row, ['priceChange', 'priceChangeValue', 'change']);
+    const previous = firstFinite(row, ['py', 'priceYesterday', 'yesterdayPrice'])
+      ?? (close !== null && priceChange !== null ? close - priceChange : null);
+    const trades = firstFinite(row, ['zTotTran', 'ztt', 'tradeCount', 'transactionCount']);
+    const volume = firstFinite(row, ['qTotTran5J', 'qtj', 'tradeVolume', 'volume']) ?? 0;
+    const value = firstFinite(row, ['qTotCap', 'qtc', 'tradeValue', 'volumeValue']) ?? 0;
+
+    if (!(close > 0) || !(previous > 0)) {
+      diagnostics.missingQuote += 1;
       return;
     }
-    if (rowDate !== String(targetDate)) return;
-    diagnostics.dateMatched += 1;
-    const close = firstFinite(row, ['pClosing', 'pc', 'close']);
-    const previous = firstFinite(row, ['py', 'priceYesterday', 'yesterdayPrice']);
-    const trades = firstFinite(row, ['zTotTran', 'ztt', 'ztd', 'tradeCount']);
-    const volume = firstFinite(row, ['qTotTran5J', 'qtj', 'tradeVolume', 'volume']);
-    const value = firstFinite(row, ['qTotCap', 'qtc', 'tradeValue', 'volumeValue']);
-    if (!(close > 0) || !(previous > 0) || !(trades > 0)) return;
+    if (!((trades ?? 0) > 0 || volume > 0 || value > 0)) {
+      diagnostics.inactive += 1;
+      return;
+    }
+
+    diagnostics.activeQuote += 1;
+    const market = flow === 1 ? 'بورس'
+      : (flow === 2 || flow === 4 ? 'فرابورس'
+        : (flow === 19 ? 'بازار حرفه‌ای' : 'نامشخص'));
     seen.add(code);
     rows.push({
       insCode: code,
-      market: flow === 1 ? 'بورس' : (flow === 2 || flow === 4 ? 'فرابورس' : 'نامشخص'),
-      close, previous, volume: volume ?? 0, value: value ?? 0,
-      trades, change: close - previous
+      market,
+      close,
+      previous,
+      volume,
+      value,
+      trades: trades ?? 0,
+      change: close - previous
     });
   });
   return { rows, diagnostics };
@@ -802,9 +843,9 @@ async function loadMarketOverview() {
       if (watchNormalized.rows.length >= 100) {
         equities = watchNormalized.rows;
         marketFeedSource = 'دیده‌بان بازار TSETMC';
-        if (watchNormalized.dateMissing > 0) warnings.push('بخشی از ردیف‌های دیده‌بان تاریخ قابل‌تطبیق نداشتند؛ فقط ردیف‌های تاریخ‌دار هم‌روز در محاسبه وارد شدند.');
+        if (watchNormalized.diagnostics.dateMismatch > 0) warnings.push(`${fa(watchNormalized.diagnostics.dateMismatch, 0)} ردیف فید دیده‌بان با تاریخ فعالیت بازار تطبیق نداشت و از محاسبه کنار گذاشته شد.`);
       } else {
-        warnings.push(`فید دیده‌بان بازار برای محاسبه پهنا کافی نبود (خام: ${fa(watchNormalized.diagnostics.rawCount, 0)}؛ کد معتبر: ${fa(watchNormalized.diagnostics.validCode, 0)}؛ سهام عادی: ${fa(watchNormalized.diagnostics.commonStockType, 0)}؛ هم‌تاریخ و قابل‌محاسبه: ${fa(watchNormalized.rows.length, 0)}).`);
+        warnings.push(`فید دیده‌بان بازار برای محاسبه پهنا کافی نبود (خام: ${fa(watchNormalized.diagnostics.rawCount, 0)}؛ کد معتبر: ${fa(watchNormalized.diagnostics.validCode, 0)}؛ سهام عادی: ${fa(watchNormalized.diagnostics.commonStockType, 0)}؛ تاریخ مفقود ردیف: ${fa(watchNormalized.diagnostics.dateMissing, 0)}؛ تاریخ متفاوت: ${fa(watchNormalized.diagnostics.dateMismatch, 0)}؛ مظنه معتبر: ${fa(watchNormalized.diagnostics.activeQuote, 0)}؛ بدون مظنه: ${fa(watchNormalized.diagnostics.missingQuote, 0)}؛ بدون معامله: ${fa(watchNormalized.diagnostics.inactive, 0)}).`);
       }
     } catch (error) {
       warnings.push(`دریافت دیده‌بان بازار ناموفق بود: ${error.message}`);
