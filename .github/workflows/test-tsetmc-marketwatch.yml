@@ -1,0 +1,187 @@
+name: TSETMC MarketWatch Connection Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-marketwatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Fetch and validate TSETMC market watch
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+
+          const urls = [
+            'https://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0',
+            'http://old.tsetmc.com/tsev2/data/MarketWatchInit.aspx?h=0&r=0'
+          ];
+
+          function num(value) {
+            if (value === undefined || value === null || value === '') return null;
+            const n = Number(String(value).trim().replace(/,/g, ''));
+            return Number.isFinite(n) ? n : null;
+          }
+
+          async function main() {
+            let response = null;
+            let raw = '';
+            const errors = [];
+
+            for (const url of urls) {
+              try {
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), 15000);
+                try {
+                  response = await fetch(url, {
+                    method: 'GET',
+                    signal: controller.signal,
+                    headers: {
+                      'Accept': 'text/plain, */*',
+                      'Accept-Language': 'fa-IR,fa;q=0.9,en;q=0.7',
+                      'Referer': 'https://www.tsetmc.com/',
+                      'User-Agent': 'Mozilla/5.0 (compatible; SmartTraderAI/1.0; read-only test)'
+                    }
+                  });
+                } finally {
+                  clearTimeout(timer);
+                }
+                raw = await response.text();
+                if (response.ok) break;
+                errors.push(`${url} -> HTTP ${response.status}`);
+                response = null;
+              } catch (error) {
+                errors.push(`${url} -> ${error.name || 'Error'}: ${error.message || error}`);
+                response = null;
+              }
+            }
+
+            if (!response || !response.ok) {
+              throw new Error(`Could not fetch TSETMC. ${errors.join(' | ')}`);
+            }
+
+            raw = raw.replace(/^\uFEFF/, '').trim();
+            const parts = raw.split('@');
+            if (parts.length < 5) {
+              throw new Error(`Unexpected TSETMC response format: expected 5 @-separated sections; got ${parts.length}. First bytes: ${raw.slice(0, 180)}`);
+            }
+
+            const marketFields = (parts[1] || '').split(',');
+            const rawRows = (parts[2] || '').split(';').filter(Boolean);
+            const parsedRows = rawRows.map(line => line.split(',')).filter(fields => fields.length >= 23);
+            const ordinaryRows = parsedRows.filter(fields => String(fields[22] || '').trim() === '300');
+            const activeRows = ordinaryRows.filter(fields =>
+              (num(fields[8]) || 0) > 0 && (num(fields[9]) || 0) > 0 && (num(fields[6]) || 0) > 0
+            );
+
+            let gainers = 0;
+            let losers = 0;
+            let unchanged = 0;
+            let totalVolume = 0;
+            let totalValueRial = 0;
+            let totalTrades = 0;
+            for (const f of activeRows) {
+              const close = num(f[6]);
+              const previous = num(f[13]);
+              if (close !== null && previous !== null) {
+                if (close > previous) gainers++;
+                else if (close < previous) losers++;
+                else unchanged++;
+              }
+              totalVolume += num(f[9]) || 0;
+              totalValueRial += num(f[10]) || 0;
+              totalTrades += num(f[8]) || 0;
+            }
+
+            if (parsedRows.length < 100) {
+              throw new Error(`Too few parseable market rows: ${parsedRows.length}. Raw rows: ${rawRows.length}.`);
+            }
+
+            const result = {
+              ok: true,
+              source: 'TSETMC MarketWatchInit',
+              retrievedAt: new Date().toISOString(),
+              upstreamHttpStatus: response.status,
+              upstreamBytes: Buffer.byteLength(raw, 'utf8'),
+              marketState: {
+                dateTime: marketFields[0] || null,
+                tseStatus: marketFields[1] || null,
+                tseIndex: num(marketFields[2]),
+                tseIndexChangeText: marketFields[3] || null,
+                tseValue: num(marketFields[4]),
+                tseVolume: num(marketFields[5]),
+                tseTradeValueRial: num(marketFields[6]),
+                tseTradeCount: num(marketFields[7]),
+                otcStatus: marketFields[8] || null,
+                otcVolume: num(marketFields[9]),
+                otcTradeValueRial: num(marketFields[10]),
+                otcTradeCount: num(marketFields[11])
+              },
+              counts: {
+                rawPriceRows: rawRows.length,
+                parsedRows: parsedRows.length,
+                ordinaryShareRows: ordinaryRows.length,
+                activeOrdinaryShares: activeRows.length,
+                gainers,
+                losers,
+                unchanged
+              },
+              ordinaryShareTotals: {
+                volume: totalVolume,
+                tradeValueRial: totalValueRial,
+                tradeCount: totalTrades,
+                valueUnit: 'Rial'
+              },
+              sample: ordinaryRows.slice(0, 10).map(f => ({
+                symbol: f[2] || null,
+                instrumentId: f[0] || null,
+                closingPrice: num(f[6]),
+                lastPrice: num(f[7]),
+                tradeCount: num(f[8]),
+                volume: num(f[9]),
+                tradeValueRial: num(f[10]),
+                previousPrice: num(f[13]),
+                marketType: String(f[22] || '').trim()
+              }))
+            };
+
+            fs.writeFileSync('marketwatch-test.json', JSON.stringify(result, null, 2), 'utf8');
+            const summary = [
+              '# TSETMC MarketWatch connection test',
+              '',
+              `- HTTP status: ${result.upstreamHttpStatus}`,
+              `- Retrieved at: ${result.retrievedAt}`,
+              `- Market date/time: ${result.marketState.dateTime || 'not supplied'}`,
+              `- Raw / parsed rows: ${rawRows.length} / ${parsedRows.length}`,
+              `- Ordinary-share rows (yVal=300): ${ordinaryRows.length}`,
+              `- Active ordinary shares: ${activeRows.length}`,
+              `- Gainers / losers / unchanged: ${gainers} / ${losers} / ${unchanged}`,
+              `- Ordinary-share volume: ${totalVolume}`,
+              `- Ordinary-share traded value (Rial): ${totalValueRial}`,
+              `- Ordinary-share trade count: ${totalTrades}`,
+              '',
+              'A JSON artifact named `marketwatch-test` contains the diagnostic result.'
+            ].join('\n');
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\n');
+            console.log(JSON.stringify(result, null, 2));
+          }
+
+          main().catch(error => {
+            console.error(error && error.stack ? error.stack : error);
+            process.exitCode = 1;
+          });
+          NODE
+
+      - name: Upload diagnostic JSON
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: marketwatch-test
+          path: marketwatch-test.json
+          if-no-files-found: error
+          retention-days: 3
