@@ -5,35 +5,466 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#101827">
 <link rel="manifest" href="manifest.webmanifest">
-<title>Smart Trader AI</title>
+<title>Smart Trader AI v2</title>
+
 <style>
-:root{color-scheme:dark}body{margin:0;background:#101827;color:#eef3fb;font-family:Tahoma,Arial,sans-serif;padding:20px;line-height:1.8}
-main{max-width:760px;margin:auto}.card{background:#1b293b;border:1px solid #34445a;border-radius:16px;padding:16px;margin:14px 0}
-h1{font-size:25px}input,button{font:inherit;padding:10px;border-radius:9px;border:1px solid #53657c;background:#0f1b2b;color:white;margin:4px}
-button{background:#2463eb;border:0}small{color:#aab8ca}.warning{color:#ffd27a}
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#101827;color:#eef3fb;font-family:Tahoma,Arial,sans-serif;padding:16px;line-height:1.9}
+main{max-width:950px;margin:auto}
+h1{font-size:25px}
+h2{font-size:19px}
+h3{font-size:16px}
+.card{background:#1b293b;border:1px solid #34445a;border-radius:14px;padding:16px;margin:14px 0;overflow:hidden}
+input,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #53657c;background:#0f1b2b;color:white;margin:4px;max-width:100%}
+input{width:100%}
+button{background:#2463eb;border:0;cursor:pointer}
+button:disabled{opacity:.5}
+small,.muted{color:#aab8ca}
+.success{color:#77e0a1}
+.warning{color:#ffd27a}
+.danger{color:#ff9292}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
+.metric{background:#0f1b2b;border-radius:10px;padding:12px;min-width:0}
+.metric strong{display:block;font-size:17px;overflow-wrap:anywhere}
+.resultItem{display:block;width:100%;text-align:right;margin:6px 0;background:#263b55}
+table{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}
+th,td{padding:9px 7px;border-bottom:1px solid #34445a;text-align:center}
+th{color:#aab8ca}
+.tableWrap{overflow-x:auto}
+.green{color:#77e0a1}
+.red{color:#ff9292}
+.hidden{display:none}
+label{display:block;margin-top:8px}
+hr{border:0;border-top:1px solid #34445a;margin:15px 0}
+.status{padding:10px;border-radius:8px;background:#0f1b2b;margin:10px 0}
+@media(max-width:480px){body{padding:9px}.card{padding:12px}.metric strong{font-size:15px}}
 </style>
 </head>
-<body><main>
+
+<body>
+<main>
+
 <h1>Smart Trader AI</h1>
-<p>دستیار آزمایشی تحلیل و مدیریت معاملات</p>
-<div class="card"><h3>وضعیت اتصال</h3><p class="warning">ایزی‌تریدر: متصل نیست</p><small>این نسخه به حساب کارگزاری وصل نمی‌شود و سفارش واقعی ارسال نمی‌کند.</small></div>
-<div class="card"><h3>دیده‌بان نمادها</h3><input id="symbol" placeholder="نماد، مثلاً فولاد"><button onclick="addSymbol()">افزودن نماد</button><ul id="watch"></ul></div>
-<div class="card"><h3>محاسبه حجم معامله</h3>
-<label>سرمایه (تومان) <input id="capital" type="number" value="100000000"></label><br>
-<label>درصد ریسک <input id="risk" type="number" value="1" step=".1"></label><br>
-<label>قیمت ورود <input id="entry" type="number" value="1000"></label><br>
-<label>حد ضرر <input id="stop" type="number" value="950"></label><br>
-<button onclick="calc()">محاسبه</button><p id="result">اطلاعات را وارد کنید.</p></div>
-<div class="card"><h3>یادداشت معاملات</h3><textarea id="notes" rows="4" style="width:95%;background:#0f1b2b;color:white" placeholder="یادداشت خود را بنویسید"></textarea><button onclick="saveNotes()">ذخیره یادداشت</button><small id="saved"></small></div>
-<p><small>نسخه نمایشی v1 — داده زنده و اتصال کارگزاری در این نسخه فعال نیست. اطلاعات این برنامه در حافظه مرورگر همین دستگاه ذخیره می‌شود.</small></p>
+<p class="muted">دستیار تحلیل و مدیریت معاملات بورس ایران</p>
+
+<div class="card">
+<h3>وضعیت اتصال</h3>
+<p class="success">اتصال مستقیم به API عمومی TSETMC</p>
+<p class="warning">داده‌ها تاریخی هستند؛ قیمت لحظه‌ای هنوز فعال نشده است.</p>
+<small>این برنامه به حساب کارگزاری متصل نمی‌شود و سفارش خرید یا فروش ارسال نمی‌کند.</small>
+</div>
+
+<div class="card">
+<h2>۱. جست‌وجوی نماد</h2>
+<input id="symbol" placeholder="نام یا نماد شرکت، مثلاً فولاد">
+<button id="searchBtn" onclick="searchSymbol()">جست‌وجو در بورس</button>
+<div id="searchStatus" class="muted"></div>
+<div id="searchResults"></div>
+</div>
+
+<div id="stockPanel" class="hidden">
+
+<div class="card">
+<h2>۲. مشخصات نماد انتخاب‌شده</h2>
+<h2 id="stockName">-</h2>
+<p id="stockMeta" class="muted"></p>
+<div class="grid" id="infoMetrics"></div>
+</div>
+
+<div class="card">
+<h2>۳. آخرین اطلاعات معاملاتی معتبر</h2>
+<div id="priceDate" class="muted"></div>
+<div class="grid" id="priceMetrics"></div>
+</div>
+
+<div class="card">
+<h2>۴. جریان پول حقیقی و حقوقی</h2>
+<div id="moneyDate" class="muted"></div>
+<div id="moneyStatus" class="status">در انتظار دریافت داده‌ها</div>
+<div class="grid" id="moneyMetrics"></div>
+<p id="moneyConclusion"></p>
+</div>
+
+<div class="card">
+<h2>۵. تاریخچه قیمت و حجم معاملات</h2>
+<div class="tableWrap">
+<table>
+<thead>
+<tr>
+<th>تاریخ</th>
+<th>قیمت پایانی</th>
+<th>آخرین قیمت</th>
+<th>کمترین</th>
+<th>بیشترین</th>
+<th>حجم</th>
+<th>ارزش (تومان)</th>
+</tr>
+</thead>
+<tbody id="historyRows"></tbody>
+</table>
+</div>
+</div>
+
+</div>
+
+<div class="card">
+<h2>۶. دیده‌بان نمادها</h2>
+<input id="watchInput" placeholder="نمادی برای ذخیره وارد کنید">
+<button onclick="addWatch()">افزودن به دیده‌بان</button>
+<div id="watchList"></div>
+</div>
+
+<div class="card">
+<h2>۷. محاسبه حجم معامله و ریسک</h2>
+<label>سرمایه (تومان)</label>
+<input id="capital" type="number" value="100000000">
+<label>درصد ریسک</label>
+<input id="risk" type="number" value="1" step=".1">
+<label>قیمت ورود</label>
+<input id="entry" type="number" value="1000">
+<label>حد ضرر</label>
+<input id="stop" type="number" value="950">
+<button onclick="calc()">محاسبه</button>
+<p id="calcResult">اطلاعات را وارد کنید.</p>
+</div>
+
+<div class="card">
+<h2>۸. یادداشت معاملات</h2>
+<textarea id="notes" rows="4" style="width:100%;background:#0f1b2b;color:white;padding:10px" placeholder="یادداشت خود را بنویسید"></textarea>
+<button onclick="saveNotes()">ذخیره یادداشت</button>
+<small id="saved"></small>
+</div>
+
+<p class="muted"><small>Smart Trader AI v2 | منبع داده: API عمومی TSETMC | فقط خواندن اطلاعات</small></p>
+
 </main>
+
 <script>
-const $=id=>document.getElementById(id);
-let symbols=JSON.parse(localStorage.getItem('sta_symbols')||'[]');
-function render(){ $('watch').innerHTML=''; symbols.forEach(s=>{let li=document.createElement('li');li.textContent=s;$('watch').appendChild(li)})}
-function addSymbol(){let s=$('symbol').value.trim();if(s&&!symbols.includes(s)){symbols.push(s);localStorage.setItem('sta_symbols',JSON.stringify(symbols));render();$('symbol').value=''}}
-function calc(){let c=+$('capital').value,r=+$('risk').value/100,e=+$('entry').value,st=+$('stop').value;let riskMoney=c*r,loss=e-st;if(c<=0||r<=0||loss<=0){$('result').textContent='مقادیر را بررسی کنید؛ حد ضرر باید کمتر از قیمت ورود باشد.';return}let qty=Math.floor(riskMoney/loss);$('result').textContent='ریسک مجاز: '+riskMoney.toLocaleString('fa-IR')+' تومان | تعداد تقریبی: '+qty.toLocaleString('fa-IR')+' سهم'}
-function saveNotes(){localStorage.setItem('sta_notes',$('notes').value);$('saved').textContent='ذخیره شد.'}
-$('notes').value=localStorage.getItem('sta_notes')||'';render();
-if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}))}
-</script></body></html>
+const API = "https://cdn.tsetmc.com/api";
+const $ = id => document.getElementById(id);
+
+let selectedCode = "";
+let watch = JSON.parse(localStorage.getItem("sta_symbols") || "[]");
+
+function number(v){
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function fa(v){
+  return number(v).toLocaleString("fa-IR");
+}
+
+function dateText(v){
+  const s = String(v || "");
+  if(s.length !== 8) return s;
+  return s.slice(0,4)+"/"+s.slice(4,6)+"/"+s.slice(6,8);
+}
+
+function toman(v){
+  return fa(Math.round(number(v)/10));
+}
+
+async function api(path){
+  const response = await fetch(API + path, {cache:"no-store"});
+  if(!response.ok){
+    throw new Error("HTTP " + response.status);
+  }
+  return await response.json();
+}
+
+function metric(title,value,unit=""){
+  const box = document.createElement("div");
+  box.className = "metric";
+
+  const caption = document.createElement("small");
+  caption.textContent = title;
+
+  const strong = document.createElement("strong");
+  strong.textContent = value + (unit ? " " + unit : "");
+
+  box.append(caption,strong);
+  return box;
+}
+
+async function searchSymbol(){
+  const q = $("symbol").value.trim();
+  if(!q) return;
+
+  $("searchBtn").disabled = true;
+  $("searchStatus").textContent = "در حال جست‌وجو...";
+  $("searchResults").replaceChildren();
+
+  try{
+    const data = await api("/Instrument/GetInstrumentSearch/" + encodeURIComponent(q));
+    const items = data.instrumentSearch || [];
+
+    items.sort((a,b)=>{
+      const ae = a.lVal18AFC === q ? 0 : 1;
+      const be = b.lVal18AFC === q ? 0 : 1;
+      return ae-be;
+    });
+
+    if(!items.length){
+      $("searchStatus").textContent = "نمادی پیدا نشد.";
+      return;
+    }
+
+    $("searchStatus").textContent =
+      "تعداد نتایج: " + fa(items.length) + " — نماد موردنظر را انتخاب کنید.";
+
+    items.slice(0,25).forEach(item=>{
+      const btn = document.createElement("button");
+      btn.className = "resultItem";
+      btn.textContent =
+        (item.lVal18AFC || "") + " | " +
+        (item.lVal30 || "") + " | " +
+        (item.flowTitle || "");
+
+      btn.onclick = ()=>loadStock(item);
+      $("searchResults").appendChild(btn);
+    });
+
+  }catch(e){
+    $("searchStatus").textContent = "خطا در دریافت اطلاعات: " + e.message;
+  }finally{
+    $("searchBtn").disabled = false;
+  }
+}
+
+async function loadStock(item){
+  const code = String(item.insCode || "");
+  if(!/^\d{8,20}$/.test(code)){
+    alert("کد نماد معتبر نیست.");
+    return;
+  }
+
+  selectedCode = code;
+  $("stockPanel").classList.remove("hidden");
+  $("stockName").textContent = item.lVal18AFC || item.lVal30 || "نماد";
+  $("stockMeta").textContent = "در حال دریافت اطلاعات نماد...";
+  $("infoMetrics").replaceChildren();
+  $("priceMetrics").replaceChildren();
+  $("moneyMetrics").replaceChildren();
+  $("historyRows").replaceChildren();
+  $("moneyStatus").textContent = "در حال دریافت اطلاعات...";
+  $("moneyConclusion").textContent = "";
+
+  $("stockPanel").scrollIntoView({behavior:"smooth"});
+
+  try{
+    const infoData = await api("/Instrument/GetInstrumentInfo/" + code);
+    const info = infoData.instrumentInfo;
+
+    if(!info || String(info.insCode) !== code){
+      throw new Error("هویت نماد در پاسخ سرور تأیید نشد.");
+    }
+
+    $("stockName").textContent = info.lVal18AFC || item.lVal18AFC;
+    $("stockMeta").textContent =
+      (info.lVal30 || "") + " | صنعت: " +
+      (info.sector?.lSecVal || "نامشخص") + " | " +
+      (info.flowTitle || "");
+
+    $("infoMetrics").append(
+      metric("EPS برآوردی",info.eps?.estimatedEPS || "نامشخص"),
+      metric("P/E صنعت",info.eps?.sectorPE ?? "نامشخص"),
+      metric("کمترین قیمت سال",fa(info.minYear),"ریال"),
+      metric("بیشترین قیمت سال",fa(info.maxYear),"ریال")
+    );
+
+    const histData = await api(
+      "/ClosingPrice/GetClosingPriceDailyList/" + code + "/30"
+    );
+
+    const allRows = histData.closingPriceDaily || [];
+    const validRows = allRows
+      .filter(x =>
+        String(x.insCode) === code &&
+        number(x.qTotTran5J) > 0 &&
+        number(x.zTotTran) > 0
+      )
+      .sort((a,b)=>number(b.dEven)-number(a.dEven));
+
+    if(!validRows.length){
+      throw new Error("تاریخچه معتبر معاملاتی پیدا نشد.");
+    }
+
+    const latest = validRows[0];
+
+    $("priceDate").textContent =
+      "آخرین روز معاملاتی دارای حجم: " + dateText(latest.dEven);
+
+    $("priceMetrics").append(
+      metric("قیمت پایانی",fa(latest.pClosing),"ریال"),
+      metric("آخرین قیمت ثبت‌شده",fa(latest.pDrCotVal),"ریال"),
+      metric("کمترین قیمت روز",fa(latest.priceMin),"ریال"),
+      metric("بیشترین قیمت روز",fa(latest.priceMax),"ریال"),
+      metric("حجم معاملات",fa(latest.qTotTran5J),"سهم"),
+      metric("ارزش معاملات",toman(latest.qTotCap),"تومان")
+    );
+
+    validRows.slice(0,20).forEach(x=>{
+      const tr = document.createElement("tr");
+      const values = [
+        dateText(x.dEven),
+        fa(x.pClosing),
+        fa(x.pDrCotVal),
+        fa(x.priceMin),
+        fa(x.priceMax),
+        fa(x.qTotTran5J),
+        toman(x.qTotCap)
+      ];
+
+      values.forEach(v=>{
+        const td = document.createElement("td");
+        td.textContent = v;
+        tr.appendChild(td);
+      });
+
+      $("historyRows").appendChild(tr);
+    });
+
+    $("moneyDate").textContent =
+      "اطلاعات حقیقی و حقوقی در تاریخ " + dateText(latest.dEven);
+
+    try{
+      const moneyData = await api(
+        "/ClientType/GetClientTypeHistory/" + code + "/" + latest.dEven
+      );
+
+      const c = moneyData.clientType;
+      if(!c || String(c.insCode) !== code){
+        throw new Error("پاسخ اطلاعات حقیقی و حقوقی معتبر نیست.");
+      }
+
+      renderMoney(c,latest);
+
+    }catch(e){
+      $("moneyStatus").textContent =
+        "اطلاعات حقیقی و حقوقی دریافت نشد: " + e.message;
+    }
+
+  }catch(e){
+    $("stockMeta").textContent = "خطا: " + e.message;
+    $("moneyStatus").textContent = "دریافت اطلاعات کامل نشد.";
+  }
+}
+
+function renderMoney(c,latest){
+  const buyI = number(c.buy_I_Volume);
+  const sellI = number(c.sell_I_Volume);
+  const buyN = number(c.buy_N_Volume);
+  const sellN = number(c.sell_N_Volume);
+
+  const netVolume = buyI-sellI;
+  const netValue = number(c.buy_I_Value)-number(c.sell_I_Value);
+
+  const buyCount = number(c.buy_I_Count);
+  const sellCount = number(c.sell_I_Count);
+
+  const avgBuy = buyCount ? buyI/buyCount : 0;
+  const avgSell = sellCount ? sellI/sellCount : 0;
+  const power = avgSell ? avgBuy/avgSell : 0;
+
+  const total = buyI+buyN;
+  const marketVolume = number(latest.qTotTran5J);
+  const match = Math.abs(total-marketVolume) < 1;
+
+  $("moneyStatus").textContent =
+    "داده دریافت شد. تطبیق حجم خرید با حجم معاملات: " +
+    (match ? "سازگار" : "نیازمند بررسی");
+
+  $("moneyMetrics").append(
+    metric("خالص خرید حقیقی",fa(netVolume),"سهم"),
+    metric("خالص ارزش خرید حقیقی",toman(netValue),"تومان"),
+    metric("میانگین خرید هر کد حقیقی",fa(Math.round(avgBuy)),"سهم"),
+    metric("میانگین فروش هر کد حقیقی",fa(Math.round(avgSell)),"سهم"),
+    metric("قدرت خریدار به فروشنده",power ? power.toFixed(2) : "نامشخص"),
+    metric("تعداد خریداران حقیقی",fa(buyCount),"کد"),
+    metric("تعداد فروشندگان حقیقی",fa(sellCount),"کد"),
+    metric("خالص حجم حقوقی",fa(buyN-sellN),"سهم")
+  );
+
+  const conclusion =
+    netVolume > 0 ? "خالص خرید حقیقی مثبت است." :
+    netVolume < 0 ? "خالص فروش حقیقی و خروج مالکیت از حقیقی‌ها ثبت شده است." :
+    "خالص خرید و فروش حقیقی برابر است.";
+
+  $("moneyConclusion").textContent = conclusion;
+  $("moneyConclusion").className =
+    netVolume > 0 ? "green" : netVolume < 0 ? "red" : "muted";
+}
+
+function addWatch(){
+  const s = $("watchInput").value.trim();
+  if(!s || watch.includes(s)) return;
+
+  watch.push(s);
+  localStorage.setItem("sta_symbols",JSON.stringify(watch));
+  $("watchInput").value = "";
+  renderWatch();
+}
+
+function renderWatch(){
+  const box = $("watchList");
+  box.replaceChildren();
+
+  watch.forEach(s=>{
+    const btn = document.createElement("button");
+    btn.textContent = s;
+    btn.className = "resultItem";
+    btn.onclick = ()=>{
+      $("symbol").value = s;
+      searchSymbol();
+      window.scrollTo({top:0,behavior:"smooth"});
+    };
+    box.appendChild(btn);
+  });
+}
+
+function calc(){
+  const c = number($("capital").value);
+  const r = number($("risk").value)/100;
+  const e = number($("entry").value);
+  const st = number($("stop").value);
+
+  const loss = e-st;
+
+  if(c<=0 || r<=0 || e<=0 || loss<=0){
+    $("calcResult").textContent =
+      "مقادیر را بررسی کنید؛ حد ضرر باید کمتر از قیمت ورود باشد.";
+    return;
+  }
+
+  const riskMoney = c*r;
+  const qty = Math.floor(riskMoney/loss);
+  const totalCost = qty*e;
+
+  $("calcResult").textContent =
+    "ریسک مجاز: " + fa(riskMoney) +
+    " تومان | تعداد تقریبی: " + fa(qty) +
+    " سهم | ارزش خرید: " + fa(totalCost) + " تومان";
+}
+
+function saveNotes(){
+  localStorage.setItem("sta_notes",$("notes").value);
+  $("saved").textContent = "ذخیره شد.";
+}
+
+$("notes").value = localStorage.getItem("sta_notes") || "";
+renderWatch();
+
+$("symbol").addEventListener("keydown",e=>{
+  if(e.key==="Enter") searchSymbol();
+});
+
+if("serviceWorker" in navigator){
+  window.addEventListener("load",()=>{
+    navigator.serviceWorker.register("./sw.js").catch(()=>{});
+  });
+}
+</script>
+</body>
+</html>
