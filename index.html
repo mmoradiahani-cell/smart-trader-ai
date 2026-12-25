@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v5.1</title>
+  <title>Smart Trader AI v6.0</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -127,6 +127,25 @@
     <p class="success">اتصال مستقیم به API عمومی TSETMC</p>
     <p class="warning">داده‌ها تاریخی هستند؛ قیمت لحظه‌ای و ارسال سفارش فعال نیست.</p>
     <small>تشخیص پول هوشمند در این نسخه یک مدل غربالگری احتمالی است و باید با آزمون تاریخی ارزیابی شود.</small>
+  </section>
+
+  <section class="card" id="marketPanel">
+    <h2>۰. بررسی وضعیت کلی بازار</h2>
+    <p class="muted">این بخش باید پیش از غربالگری صنایع و نمادها بررسی شود. شاخص کل و هم‌وزن، روند تکنیکال، قدرت نسبی، پهنای بازار، حجم و ارزش معاملات و جریان حقیقی/حقوقی را از داده‌های قابل‌دسترسی TSETMC ارزیابی می‌کند.</p>
+    <button id="marketRefreshBtn" type="button" onclick="loadMarketOverview()">دریافت و تحلیل وضعیت بازار</button>
+    <div id="marketStatus" class="status" aria-live="polite">برای شروع، دکمه دریافت وضعیت بازار را بزنید.</div>
+    <div id="marketMeta" class="muted"></div>
+    <h3>شاخص‌های اصلی بورس</h3>
+    <div id="marketIndexMetrics" class="grid"></div>
+    <h3>ساختار روند و قدرت نسبی</h3>
+    <div id="marketTrendMetrics" class="grid"></div>
+    <canvas id="marketComparisonChart" aria-label="مقایسه عملکرد نرمال‌شده شاخص کل و شاخص هم‌وزن"></canvas>
+    <p class="muted"><small>نمودار مقایسه‌ای از ۱۰۰ در ابتدای بازه شروع می‌شود؛ هدف آن مقایسه بازده نسبی است، نه مقایسه مقدار عددی دو شاخص.</small></p>
+    <h3>پهنای بازار و مشارکت نمادها</h3>
+    <div id="marketBreadthMetrics" class="grid"></div>
+    <h3>جریان نقدینگی حقیقی و حقوقی بازار</h3>
+    <div id="marketFlowMetrics" class="grid"></div>
+    <p id="marketWarnings" class="muted"></p>
   </section>
 
   <section class="card">
@@ -254,7 +273,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v5.1 | منبع: API عمومی TSETMC | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.0 | منبع: API عمومی TSETMC | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -330,6 +349,419 @@ function dateText(value) {
   const jm = days < 186 ? 1 + Math.floor(days / 31) : 7 + Math.floor((days - 186) / 30);
   const jd = days < 186 ? 1 + (days % 31) : 1 + ((days - 186) % 30);
   return `${jy}/${String(jm).padStart(2, '0')}/${String(jd).padStart(2, '0')}`;
+}
+
+function normalizeFaText(value) {
+  return String(value || '')
+    .replace(/[ك]/g, 'ک')
+    .replace(/[يى]/g, 'ی')
+    .replace(/\u200c/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function responseArray(payload, keys) {
+  if (Array.isArray(payload)) return payload;
+  for (const key of keys) {
+    if (Array.isArray(payload?.[key])) return payload[key];
+  }
+  return [];
+}
+
+async function fetchMarketIndexCatalog() {
+  let response = await api('/Index/GetIndexB1LastAll/SelectedIndexes/1');
+  let rows = responseArray(response, ['indexB1']);
+  if (rows.length) return rows;
+  // مسیر جایگزین شامل شاخص‌های منتخب و صنعتی است؛ شناسایی شاخص‌ها فقط بر اساس نام و کد انجام می‌شود.
+  response = await api('/Index/GetIndexB1LastAll/All/1');
+  rows = responseArray(response, ['indexB1']);
+  if (!rows.length) throw new Error('فهرست شاخص‌های بورس از TSETMC خالی است.');
+  return rows;
+}
+
+function findMainMarketIndexes(rows) {
+  const names = rows.map((row) => ({ row, name: normalizeFaText(row.lVal30) }));
+  const main = names.find(({ name }) => name.includes('شاخص کل') && !name.includes('هم وزن') && !name.includes('قیمت'));
+  const equal = names.find(({ name }) => name.includes('هم وزن') && name.includes('شاخص'));
+  if (!main?.row?.insCode || !equal?.row?.insCode) {
+    throw new Error('شاخص کل یا شاخص کل هم‌وزن در فهرست TSETMC به‌طور قطعی شناسایی نشد.');
+  }
+  return { main: main.row, equal: equal.row };
+}
+
+function normalizeIndexHistory(payload, requestedCode) {
+  const raw = responseArray(payload, ['indexB2']);
+  const byDate = new Map();
+  raw.forEach((row) => {
+    if (!row || typeof row !== 'object') return;
+    if (row.insCode != null && String(row.insCode) !== String(requestedCode)) return;
+    const date = String(row.dEven || '');
+    const close = number(row.xNivInuClMresIbs);
+    if (!/^\d{8}$/.test(date) || close <= 0) return;
+    byDate.set(date, {
+      dEven: date,
+      pClosing: close,
+      priceMax: number(row.xNivInuPhMresIbs) || close,
+      priceMin: number(row.xNivInuPbMresIbs) || close
+    });
+  });
+  return [...byDate.values()].sort((a, b) => Number(a.dEven) - Number(b.dEven));
+}
+
+function indexReturnPercent(history, sessions) {
+  if (!Array.isArray(history) || history.length <= sessions) return null;
+  const current = number(history[history.length - 1].pClosing);
+  const previous = number(history[history.length - 1 - sessions].pClosing);
+  return current > 0 && previous > 0 ? (current / previous - 1) * 100 : null;
+}
+
+function commonIndexHistory(mainHistory, equalHistory) {
+  const equalMap = new Map(equalHistory.map((row) => [row.dEven, row.pClosing]));
+  return mainHistory
+    .filter((row) => equalMap.has(row.dEven))
+    .map((row) => ({ dEven: row.dEven, main: row.pClosing, equal: equalMap.get(row.dEven) }))
+    .sort((a, b) => Number(a.dEven) - Number(b.dEven));
+}
+
+function relativeReturnPercent(commonRows, key, sessions) {
+  if (commonRows.length <= sessions) return null;
+  const current = number(commonRows[commonRows.length - 1][key]);
+  const previous = number(commonRows[commonRows.length - 1 - sessions][key]);
+  return current > 0 && previous > 0 ? (current / previous - 1) * 100 : null;
+}
+
+function formatPercent(value) {
+  return value === null || value === undefined || !Number.isFinite(Number(value))
+    ? 'داده ناکافی'
+    : `${fa(value, 2)}٪`;
+}
+
+function indexLevelTrend(indicators) {
+  const parts = [];
+  if (indicators.ma20 !== null) parts.push(indicators.close >= indicators.ma20 ? 'بالای میانگین ۲۰' : 'پایین میانگین ۲۰');
+  if (indicators.ma50 !== null) parts.push(indicators.close >= indicators.ma50 ? 'بالای میانگین ۵۰' : 'پایین میانگین ۵۰');
+  if (indicators.ma200 !== null) parts.push(indicators.close >= indicators.ma200 ? 'بالای میانگین ۲۰۰' : 'پایین میانگین ۲۰۰');
+  if (indicators.macd !== null && indicators.signal !== null) parts.push(indicators.macd >= indicators.signal ? 'MACD بالای سیگنال' : 'MACD زیر سیگنال');
+  return parts.length ? parts.join(' | ') : 'داده تکنیکال ناکافی';
+}
+
+function drawMarketComparisonChart(commonRows) {
+  const canvas = $('marketComparisonChart');
+  const bounds = canvas.getBoundingClientRect();
+  const ratio = window.devicePixelRatio || 1;
+  const width = Math.max(300, bounds.width);
+  const height = Math.max(180, bounds.height);
+  canvas.width = width * ratio;
+  canvas.height = height * ratio;
+  const context = canvas.getContext('2d');
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.fillStyle = '#0f1b2b';
+  context.fillRect(0, 0, width, height);
+  const rows = commonRows.slice(-60);
+  if (rows.length < 2 || rows[0].main <= 0 || rows[0].equal <= 0) {
+    context.fillStyle = '#aab8ca';
+    context.font = '12px Tahoma';
+    context.fillText('داده مشترک کافی برای نمودار مقایسه‌ای وجود ندارد.', 12, 30);
+    return;
+  }
+  const mainSeries = rows.map((row) => row.main / rows[0].main * 100);
+  const equalSeries = rows.map((row) => row.equal / rows[0].equal * 100);
+  const all = [...mainSeries, ...equalSeries];
+  const minimum = Math.min(...all);
+  const maximum = Math.max(...all);
+  const padding = Math.max(0.5, (maximum - minimum) * 0.12);
+  const low = minimum - padding;
+  const high = maximum + padding;
+  const left = 42, right = 12, top = 20, bottom = 25;
+  const plotWidth = width - left - right;
+  const plotHeight = height - top - bottom;
+  const x = (i) => left + i / Math.max(1, rows.length - 1) * plotWidth;
+  const y = (v) => top + (high - v) / Math.max(0.0001, high - low) * plotHeight;
+  context.font = '10px Tahoma';
+  for (let i = 0; i <= 4; i += 1) {
+    const value = high - (high - low) * i / 4;
+    const yPos = top + plotHeight * i / 4;
+    context.strokeStyle = '#34445a';
+    context.beginPath(); context.moveTo(left, yPos); context.lineTo(width - right, yPos); context.stroke();
+    context.fillStyle = '#aab8ca';
+    context.fillText(value.toFixed(1), 2, yPos + 3);
+  }
+  const drawSeries = (values, color) => {
+    context.beginPath(); context.strokeStyle = color; context.lineWidth = 2;
+    values.forEach((value, i) => i ? context.lineTo(x(i), y(value)) : context.moveTo(x(i), y(value)));
+    context.stroke();
+  };
+  drawSeries(mainSeries, '#f0f4fa');
+  drawSeries(equalSeries, '#46a6ff');
+  context.fillStyle = '#f0f4fa'; context.fillText('شاخص کل', left + 5, 12);
+  context.fillStyle = '#46a6ff'; context.fillText('هم‌وزن', left + 72, 12);
+  context.fillStyle = '#aab8ca';
+  context.fillText(dateText(rows[0].dEven), left, height - 7);
+  context.fillText(dateText(rows[rows.length - 1].dEven), width - 105, height - 7);
+}
+
+function normalizeOrdinaryEquities(payload, targetDate) {
+  const raw = responseArray(payload, ['closingPriceDailyHistoryInDay', 'closingPriceDailyHistoryWithInstDetails']);
+  const rows = [];
+  const seen = new Set();
+  raw.forEach((row) => {
+    const code = String(row?.insCode || '');
+    const isin = String(row?.instrumentID || row?.instrumentId || '');
+    // سهام عادی بورس و فرابورس؛ صندوق، اوراق و مشتقات وارد محاسبه پهنای بازار نمی‌شوند.
+    const ordinaryShare = /^(IRO1|IRO3|IRO5|IRO7)/.test(isin) && isin.endsWith('0001');
+    const rowDate = String(row?.dEven || targetDate);
+    const close = number(row?.pClosing);
+    const previous = number(row?.priceYesterday);
+    const trades = number(row?.zTotTran);
+    if (!ordinaryShare || !/^\d{8,20}$/.test(code) || seen.has(code)) return;
+    if (rowDate !== '0' && rowDate !== String(targetDate)) return;
+    if (trades <= 0 || close <= 0 || previous <= 0) return;
+    seen.add(code);
+    rows.push({
+      insCode: code,
+      market: isin.slice(0, 4) === 'IRO1' ? 'بورس' : 'فرابورس',
+      close,
+      previous,
+      volume: number(row.qTotTran5J),
+      value: number(row.qTotCap),
+      change: close - previous
+    });
+  });
+  return rows;
+}
+
+function calculateMarketBreadth(equities) {
+  const stats = {
+    total: equities.length, advances: 0, declines: 0, unchanged: 0,
+    upVolume: 0, downVolume: 0, flatVolume: 0,
+    upValue: 0, downValue: 0, flatValue: 0,
+    totalVolume: 0, totalValue: 0,
+    tse: 0, ifb: 0
+  };
+  equities.forEach((row) => {
+    stats.totalVolume += row.volume;
+    stats.totalValue += row.value;
+    if (row.market === 'بورس') stats.tse += 1; else stats.ifb += 1;
+    if (row.change > 0) {
+      stats.advances += 1; stats.upVolume += row.volume; stats.upValue += row.value;
+    } else if (row.change < 0) {
+      stats.declines += 1; stats.downVolume += row.volume; stats.downValue += row.value;
+    } else {
+      stats.unchanged += 1; stats.flatVolume += row.volume; stats.flatValue += row.value;
+    }
+  });
+  stats.adRatio = stats.declines > 0 ? stats.advances / stats.declines : null;
+  stats.upDownVolumeRatio = stats.downVolume > 0 ? stats.upVolume / stats.downVolume : null;
+  stats.advanceShare = stats.total > 0 ? stats.advances / stats.total * 100 : null;
+  return stats;
+}
+
+function calculateMarketInvestorFlow(payload, equities, snapshotDate) {
+  const rows = responseArray(payload, ['clientTypeAllDto', 'clientTypeAll', 'clientType']);
+  const equityCodes = new Set(equities.map((row) => row.insCode));
+  const byCode = new Map();
+  rows.forEach((row) => {
+    const code = String(row?.insCode || '');
+    const date = row?.recDate ?? row?.dEven ?? row?.date;
+    if (!equityCodes.has(code)) return;
+    if (date != null && String(date) !== String(snapshotDate)) return;
+    byCode.set(code, row);
+  });
+  const joined = equities.map((equity) => ({ equity, flow: byCode.get(equity.insCode) })).filter((item) => item.flow);
+  const coverage = equities.length ? joined.length / equities.length * 100 : 0;
+  const valueRows = joined.filter(({ flow }) => flow.buy_I_Value != null && flow.sell_I_Value != null);
+  const legalValueRows = joined.filter(({ flow }) => flow.buy_N_Value != null && flow.sell_N_Value != null);
+  const volumeRows = joined.filter(({ flow }) => flow.buy_I_Volume != null && flow.sell_I_Volume != null);
+  const legalVolumeRows = joined.filter(({ flow }) => flow.buy_N_Volume != null && flow.sell_N_Volume != null);
+  const result = { coverage, matched: joined.length, total: equities.length, individualValue: null, legalValue: null, individualVolume: null, legalVolume: null };
+  if (valueRows.length >= equities.length * 0.8 && coverage >= 80) {
+    result.individualValue = valueRows.reduce((sum, { flow }) => sum + number(flow.buy_I_Value) - number(flow.sell_I_Value), 0);
+    if (legalValueRows.length >= equities.length * 0.8) {
+      result.legalValue = legalValueRows.reduce((sum, { flow }) => sum + number(flow.buy_N_Value) - number(flow.sell_N_Value), 0);
+    }
+  } else if (volumeRows.length >= equities.length * 0.8 && coverage >= 80) {
+    result.individualVolume = volumeRows.reduce((sum, { flow }) => sum + number(flow.buy_I_Volume) - number(flow.sell_I_Volume), 0);
+    if (legalVolumeRows.length >= equities.length * 0.8) {
+      result.legalVolume = legalVolumeRows.reduce((sum, { flow }) => sum + number(flow.buy_N_Volume) - number(flow.sell_N_Volume), 0);
+    }
+  }
+  return result;
+}
+
+function renderMarketIndexData(mainRow, equalRow, mainHistory, equalHistory) {
+  const mainIndicators = calculateIndicators(mainHistory);
+  const equalIndicators = calculateIndicators(equalHistory);
+  const mainLastHistory = mainHistory[mainHistory.length - 1];
+  const equalLastHistory = equalHistory[equalHistory.length - 1];
+  const mainCurrent = number(mainRow.xDrNivJIdx004) || mainLastHistory.pClosing;
+  const equalCurrent = number(equalRow.xDrNivJIdx004) || equalLastHistory.pClosing;
+  const mainChange = mainRow.xVarIdxJRfV != null ? number(mainRow.xVarIdxJRfV) : indexReturnPercent(mainHistory, 1);
+  const equalChange = equalRow.xVarIdxJRfV != null ? number(equalRow.xVarIdxJRfV) : indexReturnPercent(equalHistory, 1);
+  $('marketIndexMetrics').replaceChildren(
+    metric('شاخص کل', fa(mainCurrent, 2), 'واحد'),
+    metric('تغییر روزانه شاخص کل', formatPercent(mainChange)),
+    metric('شاخص کل هم‌وزن', fa(equalCurrent, 2), 'واحد'),
+    metric('تغییر روزانه هم‌وزن', formatPercent(equalChange))
+  );
+  $('marketTrendMetrics').replaceChildren(
+    metric('روند شاخص کل', indexLevelTrend(mainIndicators)),
+    metric('RSI شاخص کل', mainIndicators.rsi === null ? 'داده ناکافی' : fa(mainIndicators.rsi, 2)),
+    metric('روند شاخص هم‌وزن', indexLevelTrend(equalIndicators)),
+    metric('RSI شاخص هم‌وزن', equalIndicators.rsi === null ? 'داده ناکافی' : fa(equalIndicators.rsi, 2))
+  );
+  const common = commonIndexHistory(mainHistory, equalHistory);
+  const main20 = relativeReturnPercent(common, 'main', 20);
+  const equal20 = relativeReturnPercent(common, 'equal', 20);
+  const main60 = relativeReturnPercent(common, 'main', 60);
+  const equal60 = relativeReturnPercent(common, 'equal', 60);
+  const relative20 = main20 === null || equal20 === null ? null : equal20 - main20;
+  const relative60 = main60 === null || equal60 === null ? null : equal60 - main60;
+  $('marketTrendMetrics').append(
+    metric('بازده شاخص کل در ۲۰ جلسه', formatPercent(main20)),
+    metric('بازده هم‌وزن در ۲۰ جلسه', formatPercent(equal20)),
+    metric('برتری نسبی هم‌وزن در ۲۰ جلسه', formatPercent(relative20)),
+    metric('برتری نسبی هم‌وزن در ۶۰ جلسه', formatPercent(relative60))
+  );
+  window.marketComparisonRows = common;
+  drawMarketComparisonChart(common);
+
+  let marketState = 'مختلط یا انتقالی';
+  let stateType = 'warning';
+  const bothUp = [mainIndicators, equalIndicators].every((item) => item.ma50 !== null && item.ma200 !== null && item.close > item.ma50 && item.close > item.ma200);
+  const bothDown = [mainIndicators, equalIndicators].every((item) => item.ma50 !== null && item.ma200 !== null && item.close < item.ma50 && item.close < item.ma200);
+  if (bothUp) { marketState = 'ساختار روند دو شاخص هم‌راستا و بالای میانگین‌های ۵۰ و ۲۰۰ جلسه است.'; stateType = 'success'; }
+  else if (bothDown) { marketState = 'ساختار روند دو شاخص هم‌راستا و پایین میانگین‌های ۵۰ و ۲۰۰ جلسه است.'; stateType = 'danger'; }
+  else if (mainIndicators.ma200 === null || equalIndicators.ma200 === null) { marketState = 'برای تعیین هم‌راستایی بلندمدت، تاریخچه کافی برای میانگین ۲۰۰ جلسه در دسترس نیست.'; stateType = 'warning'; }
+  else { marketState = 'وضعیت دو شاخص یکسان نیست؛ بازار در این طبقه‌بندی، مختلط یا انتقالی است.'; }
+  setStatus('marketStatus', marketState, stateType);
+
+  return {
+    mainDate: mainLastHistory.dEven,
+    equalDate: equalLastHistory.dEven,
+    commonCount: common.length,
+    mainCurrent,
+    equalCurrent,
+    mainIndicators,
+    equalIndicators
+  };
+}
+
+async function loadMarketOverview() {
+  const button = $('marketRefreshBtn');
+  button.disabled = true;
+  $('marketIndexMetrics').replaceChildren();
+  $('marketTrendMetrics').replaceChildren();
+  $('marketBreadthMetrics').replaceChildren();
+  $('marketFlowMetrics').replaceChildren();
+  $('marketWarnings').textContent = '';
+  $('marketMeta').textContent = '';
+  setStatus('marketStatus', 'در حال دریافت شاخص‌ها و داده‌های کل بازار...', 'warning');
+  try {
+    const indexRows = await fetchMarketIndexCatalog();
+    const selected = findMainMarketIndexes(indexRows);
+    const mainCode = String(selected.main.insCode);
+    const equalCode = String(selected.equal.insCode);
+    const settled = await Promise.allSettled([
+      api(`/Index/GetIndexB2History/${mainCode}`),
+      api(`/Index/GetIndexB2History/${equalCode}`),
+      api('/MarketData/GetMarketOverview/1'),
+      api('/MarketData/GetMarketOverview/2')
+    ]);
+    if (settled[0].status !== 'fulfilled' || settled[1].status !== 'fulfilled') {
+      throw new Error('تاریخچه شاخص کل یا هم‌وزن دریافت نشد؛ تحلیل وضعیت بازار کامل نیست.');
+    }
+    const mainHistory = normalizeIndexHistory(settled[0].value, mainCode);
+    const equalHistory = normalizeIndexHistory(settled[1].value, equalCode);
+    if (mainHistory.length < 20 || equalHistory.length < 20) throw new Error('تاریخچه مشترک شاخص‌ها برای تحلیل تکنیکال کافی نیست.');
+    const indexResult = renderMarketIndexData(selected.main, selected.equal, mainHistory, equalHistory);
+    const snapshotDate = indexResult.mainDate;
+    const warnings = [];
+    if (indexResult.mainDate !== indexResult.equalDate) warnings.push('تاریخ آخرین داده شاخص کل و هم‌وزن یکسان نیست؛ مقایسه نسبی با روز مشترک انجام شده است.');
+    if (indexResult.commonCount < 61) warnings.push('برای مقایسه ۶۰ جلسه‌ای، تعداد روزهای مشترک کافی نیست.');
+
+    let equities = [];
+    try {
+      const archive = await api(`/ClosingPrice/GetInstrmentsHistoryInDay/${snapshotDate}`);
+      equities = normalizeOrdinaryEquities(archive, snapshotDate);
+      if (!equities.length) warnings.push('داده آرشیو کل نمادها خالی بود؛ پهنای بازار و گردش سهام عادی محاسبه نشد.');
+      else {
+        const breadth = calculateMarketBreadth(equities);
+        $('marketBreadthMetrics').replaceChildren(
+          metric('نمادهای عادی دارای معامله', fa(breadth.total, 0), 'نماد'),
+          metric('نمادهای صعودی', fa(breadth.advances, 0)),
+          metric('نمادهای نزولی', fa(breadth.declines, 0)),
+          metric('بدون تغییر', fa(breadth.unchanged, 0)),
+          metric('نسبت صعودی به نزولی', breadth.adRatio === null ? 'نامشخص' : `${fa(breadth.adRatio, 2)} برابر`),
+          metric('درصد نمادهای صعودی', formatPercent(breadth.advanceShare)),
+          metric('حجم نمادهای صعودی / نزولی', breadth.downVolume > 0 ? `${fa(breadth.upVolume / breadth.downVolume, 2)} برابر` : 'داده ناکافی'),
+          metric('ارزش معاملات سهام عادی', toman(breadth.totalValue), 'تومان'),
+          metric('حجم کل سهام عادی', fa(breadth.totalVolume, 0), 'سهم'),
+          metric('تقسیم نمادها', `${fa(breadth.tse, 0)} بورس | ${fa(breadth.ifb, 0)} فرابورس`)
+        );
+        if (breadth.total < 100) warnings.push('تعداد نمادهای عادی قابل‌شناسایی کمتر از حد انتظار است؛ پوشش آرشیو باید بررسی شود.');
+      }
+    } catch (error) {
+      warnings.push(`پهنای بازار دریافت نشد: ${error.message}`);
+    }
+
+    if (equities.length) {
+      try {
+        const flowPayload = await api('/ClientType/GetClientTypeAll');
+        const flows = calculateMarketInvestorFlow(flowPayload, equities, snapshotDate);
+        if (flows.individualValue !== null) {
+          $('marketFlowMetrics').append(
+            metric('خالص خرید حقیقی سهام', toman(flows.individualValue), 'تومان'),
+            metric('خالص خرید حقوقی سهام', flows.legalValue === null ? 'داده ناکافی' : toman(flows.legalValue), 'تومان'),
+            metric('پوشش تطبیق داده حقیقی/حقوقی', formatPercent(flows.coverage))
+          );
+        } else if (flows.individualVolume !== null) {
+          $('marketFlowMetrics').append(
+            metric('خالص حجم حقیقی سهام', fa(flows.individualVolume, 0), 'سهم'),
+            metric('خالص حجم حقوقی سهام', flows.legalVolume === null ? 'داده ناکافی' : fa(flows.legalVolume, 0), 'سهم'),
+            metric('پوشش تطبیق داده حقیقی/حقوقی', formatPercent(flows.coverage))
+          );
+          warnings.push('مقادیر ارزش خرید حقیقی/حقوقی در پاسخ گروهی موجود نبود؛ فقط خالص حجم نمایش داده شد.');
+        } else {
+          warnings.push(`پوشش داده حقیقی/حقوقی برای محاسبه خالص جریان کافی نیست (${fa(flows.coverage, 1)}٪).`);
+        }
+      } catch (error) {
+        warnings.push(`جریان حقیقی/حقوقی کل بازار دریافت نشد: ${error.message}`);
+      }
+    }
+
+    const overviewObjects = settled.slice(2).map((item) => item.status === 'fulfilled'
+      ? item.value?.marketOverview
+      : null).filter(Boolean);
+    if (overviewObjects.length) {
+      const turnover = overviewObjects.reduce((sum, item) => sum + number(item.marketActivityQTotCap), 0);
+      const volume = overviewObjects.reduce((sum, item) => sum + number(item.marketActivityQTotTran), 0);
+      const count = overviewObjects.reduce((sum, item) => sum + number(item.marketActivityZTotTran), 0);
+      const dates = overviewObjects.map((item) => item.marketActivityDEven).filter(Boolean);
+      const dateNote = dates.length ? ` | تاریخ فعالیت: ${dateText(Math.max(...dates))}` : '';
+      $('marketMeta').textContent = `آخرین تاریخ تاریخچه شاخص کل: ${dateText(indexResult.mainDate)} | هم‌وزن: ${dateText(indexResult.equalDate)}${dateNote}`;
+      $('marketBreadthMetrics').append(
+        metric('ارزش معاملات کل بورس و فرابورس', toman(turnover), 'تومان'),
+        metric('حجم معاملات کل بورس و فرابورس', fa(volume, 0), 'سهم'),
+        metric('تعداد معاملات کل بورس و فرابورس', fa(count, 0), 'معامله')
+      );
+    } else {
+      $('marketMeta').textContent = `آخرین تاریخ تاریخچه شاخص کل: ${dateText(indexResult.mainDate)} | هم‌وزن: ${dateText(indexResult.equalDate)}`;
+      warnings.push('خلاصه ارزش و حجم معاملات کل بازار از MarketOverview دریافت نشد؛ در صورت دسترسی، گردش سهام عادی جداگانه محاسبه شده است.');
+    }
+
+    $('marketWarnings').textContent = warnings.length
+      ? `محدودیت‌ها و هشدارهای داده: ${warnings.join(' | ')}`
+      : 'داده شاخص‌ها، پهنای بازار و جریان سرمایه با تاریخ یکسان دریافت شد. این خروجی غربالگری اولیه است و هنوز سیگنال خرید/فروش یا مدل کالیبره‌شده محسوب نمی‌شود.';
+    if (warnings.length) {
+      const current = $('marketStatus').textContent;
+      setStatus('marketStatus', `${current} بخشی از داده‌های تکمیلی با محدودیت دریافت شد؛ هشدارها را بررسی کنید.`, 'warning');
+    }
+  } catch (error) {
+    setStatus('marketStatus', `تحلیل بازار کامل نشد: ${error.message}`, 'danger');
+    $('marketWarnings').textContent = 'در صورت تکرار خطا، احتمال تغییر یا محدودیت موقت API عمومی TSETMC وجود دارد.';
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function api(path, timeoutMs = 18000) {
@@ -580,6 +1012,7 @@ async function loadStock(item) {
   currentHistory = [];
   currentIndicators = null;
   currentPatterns = [];
+  resetRiskCalculatorForNewSymbol();
   $('stockPanel').classList.remove('hidden');
   $('stockPanel').scrollIntoView({ behavior: 'smooth' });
   $('stockName').textContent = item.lVal18AFC || item.lVal30 || 'نماد';
@@ -617,6 +1050,8 @@ async function loadStock(item) {
 
     const latest = prices[prices.length - 1];
     $('priceDate').textContent = `آخرین روز معاملاتی دارای حجم: ${dateText(latest.dEven)}`;
+    $('entry').value = String(number(latest.pClosing));
+    $('calcResult').textContent = `قیمت ورود برای محاسبه از قیمت پایانی ${fa(latest.pClosing, 0)} ریال در تاریخ ${dateText(latest.dEven)} پر شد؛ حد ضرر را تعیین کنید. این مقدار صرفاً پیش‌فرض ماشین‌حساب است، نه پیشنهاد خرید.`;
     $('priceMetrics').append(
       metric('قیمت پایانی', fa(latest.pClosing, 0), 'ریال'),
       metric('آخرین قیمت ثبت‌شده', fa(latest.pDrCotVal, 0), 'ریال'),
@@ -1034,6 +1469,9 @@ function drawPriceChart(prices, indicators, patterns = currentPatterns) {
   drawLine(indicators.ma50Series, '#f3c653');
 
   // نمایش حداکثر سه ساختار جدیدتر برای جلوگیری از شلوغی نمودار
+  // محل برچسب‌ها بین همه الگوها مشترک است تا برچسب دو الگوی مختلف روی هم نیفتد.
+  const usedLabelBoxes = [];
+  const labeledPivotKeys = new Set();
   (patterns || []).slice(0, 3).forEach((pattern) => {
     const linesToDraw = [];
     if (pattern.upperLine) linesToDraw.push({ line: pattern.upperLine, color: '#ffb36b' });
@@ -1053,7 +1491,6 @@ function drawPriceChart(prices, indicators, patterns = currentPatterns) {
       context.restore();
     });
 
-    const usedLabelPositions = [];
     (pattern.pivots || []).forEach((point) => {
       const px = x(point.index);
       const py = y(point.value);
@@ -1061,23 +1498,55 @@ function drawPriceChart(prices, indicators, patterns = currentPatterns) {
       context.fillStyle = point.type === 'high' ? '#ffb36b' : '#74d7ff';
       context.arc(px, py, 3.5, 0, Math.PI * 2);
       context.fill();
-      if (point.label) {
-        context.fillStyle = '#ffffff';
-        context.font = 'bold 10px Tahoma';
-        context.textAlign = px > width - 70 ? 'right' : 'left';
-        const labelX = px > width - 70 ? px - 5 : px + 5;
-        const sign = point.type === 'high' ? -1 : 1;
-        const candidates = [py + sign * 8, py + sign * 20, py - sign * 8, py - sign * 20, py + sign * 32];
-        let labelY = candidates.find((candidate) =>
-          candidate > top + 8 && candidate < top + plotHeight - 6
-          && !usedLabelPositions.some((used) => Math.abs(used.x - px) < 56 && Math.abs(used.y - candidate) < 11)
+
+      if (!point.label) return;
+      // اگر دو الگو دقیقاً به یک نقطه چرخش اشاره کنند، یک برچسب کافی است.
+      const pivotKey = `${Math.round(px / 5)}:${Math.round(py / 5)}:${point.type}`;
+      if (labeledPivotKeys.has(pivotKey)) return;
+      labeledPivotKeys.add(pivotKey);
+
+      context.save();
+      context.font = 'bold 10px Tahoma';
+      const labelWidth = context.measureText(point.label).width;
+      const labelHeight = 12;
+      let labelLeft;
+      if (px + 7 + labelWidth <= width - right - 2) labelLeft = px + 7;
+      else if (px - 7 - labelWidth >= left + 2) labelLeft = px - 7 - labelWidth;
+      else labelLeft = Math.max(left + 2, Math.min(width - right - labelWidth - 2, px - labelWidth / 2));
+
+      const sign = point.type === 'high' ? -1 : 1;
+      const candidates = [
+        py + sign * 10, py + sign * 22, py - sign * 10,
+        py - sign * 22, py + sign * 34, py - sign * 34,
+        py + sign * 46, py - sign * 46
+      ];
+      let chosen = null;
+      for (const candidate of candidates) {
+        const box = {
+          left: labelLeft - 3,
+          right: labelLeft + labelWidth + 3,
+          top: candidate - labelHeight + 2,
+          bottom: candidate + 3
+        };
+        const inside = box.left >= left && box.right <= width - right
+          && box.top >= top + 2 && box.bottom <= top + plotHeight - 2;
+        const overlaps = usedLabelBoxes.some((used) =>
+          box.left < used.right + 3 && box.right + 3 > used.left
+          && box.top < used.bottom + 3 && box.bottom + 3 > used.top
         );
-        if (labelY === undefined) labelY = Math.max(top + 10, Math.min(top + plotHeight - 6, candidates[0]));
-        usedLabelPositions.push({ x: px, y: labelY });
-        context.fillText(point.label, labelX, labelY);
+        if (inside && !overlaps) {
+          chosen = { y: candidate, box };
+          break;
+        }
       }
+      if (chosen) {
+        usedLabelBoxes.push(chosen.box);
+        context.fillStyle = '#ffffff';
+        context.textAlign = 'left';
+        context.fillText(point.label, labelLeft, chosen.y);
+      }
+      context.restore();
     });
-    context.textAlign = 'left';
 
     if (Number.isInteger(pattern.breakIndex)) {
       const point = prices[pattern.breakIndex];
@@ -1409,7 +1878,7 @@ function makePattern(data, atrSeries, name, direction, pivots, neckline, startIn
     volumeRatio: breakout.volumeRatio,
     volumeConfirmed: breakout.volumeConfirmed,
     ...extra,
-    description: `${breakout.status}. امتیاز تناسب هندسی: ${Math.round(clamp(geometryScore, 0, 100))} از ۱۰۰؛ این امتیاز احتمال موفقیت نیست. ${breakText} ${volumeText}`
+    description: `امتیاز تناسب هندسی: ${Math.round(clamp(geometryScore, 0, 100))} از ۱۰۰؛ این امتیاز احتمال موفقیت نیست. ${breakText} ${volumeText}`
   };
 }
 
@@ -1733,6 +2202,13 @@ function renderWatchList() {
   });
 }
 
+function resetRiskCalculatorForNewSymbol() {
+  // سرمایه و درصد ریسک انتخابی کاربر حفظ می‌شوند؛ قیمت ورود/حد ضررِ نماد قبلی پاک می‌شوند.
+  $('entry').value = '';
+  $('stop').value = '';
+  $('calcResult').textContent = 'با انتخاب نماد جدید، قیمت ورود قبلی و نتیجه محاسبه پاک می‌شوند تا خروجی نماد قبلی اشتباهاً استفاده نشود.';
+}
+
 function calc() {
   const capital = number($('capital').value);
   const riskPercent = number($('risk').value);
@@ -1761,10 +2237,12 @@ function saveNotes() {
 }
 
 function redrawCharts() {
-  if (!currentHistory.length) return;
-  const indicators = currentIndicators || calculateIndicators(currentHistory);
-  drawPriceChart(currentHistory, indicators, currentPatterns);
-  drawVolumeChart(currentHistory);
+  if (currentHistory.length) {
+    const indicators = currentIndicators || calculateIndicators(currentHistory);
+    drawPriceChart(currentHistory, indicators, currentPatterns);
+    drawVolumeChart(currentHistory);
+  }
+  if (window.marketComparisonRows) drawMarketComparisonChart(window.marketComparisonRows);
 }
 
 $('notes').value = localStorage.getItem('sta_notes') || '';
