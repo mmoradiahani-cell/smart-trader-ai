@@ -5,17 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#101827">
 <link rel="manifest" href="manifest.webmanifest">
-<title>Smart Trader AI v2</title>
-
+<title>Smart Trader AI v3</title>
 <style>
 :root{color-scheme:dark}
 *{box-sizing:border-box}
-body{margin:0;background:#101827;color:#eef3fb;font-family:Tahoma,Arial,sans-serif;padding:16px;line-height:1.9}
-main{max-width:950px;margin:auto}
-h1{font-size:25px}
-h2{font-size:19px}
-h3{font-size:16px}
-.card{background:#1b293b;border:1px solid #34445a;border-radius:14px;padding:16px;margin:14px 0;overflow:hidden}
+body{margin:0;background:#101827;color:#eef3fb;font-family:Tahoma,Arial,sans-serif;padding:14px;line-height:1.9}
+main{max-width:1050px;margin:auto}
+h1{font-size:24px}
+h2{font-size:18px}
+h3{font-size:15px}
+.card{background:#1b293b;border:1px solid #34445a;border-radius:14px;padding:15px;margin:13px 0;overflow:hidden}
 input,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #53657c;background:#0f1b2b;color:white;margin:4px;max-width:100%}
 input{width:100%}
 button{background:#2463eb;border:0;cursor:pointer}
@@ -24,21 +23,29 @@ small,.muted{color:#aab8ca}
 .success{color:#77e0a1}
 .warning{color:#ffd27a}
 .danger{color:#ff9292}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
-.metric{background:#0f1b2b;border-radius:10px;padding:12px;min-width:0}
-.metric strong{display:block;font-size:17px;overflow-wrap:anywhere}
-.resultItem{display:block;width:100%;text-align:right;margin:6px 0;background:#263b55}
-table{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}
-th,td{padding:9px 7px;border-bottom:1px solid #34445a;text-align:center}
-th{color:#aab8ca}
-.tableWrap{overflow-x:auto}
 .green{color:#77e0a1}
 .red{color:#ff9292}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:9px}
+.metric{background:#0f1b2b;border-radius:9px;padding:11px;min-width:0}
+.metric strong{display:block;font-size:16px;overflow-wrap:anywhere}
+.resultItem{display:block;width:100%;text-align:right;margin:6px 0;background:#263b55}
 .hidden{display:none}
-label{display:block;margin-top:8px}
-hr{border:0;border-top:1px solid #34445a;margin:15px 0}
 .status{padding:10px;border-radius:8px;background:#0f1b2b;margin:10px 0}
-@media(max-width:480px){body{padding:9px}.card{padding:12px}.metric strong{font-size:15px}}
+.tableWrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap}
+th,td{padding:8px 6px;border-bottom:1px solid #34445a;text-align:center}
+th{color:#aab8ca}
+canvas{width:100%;height:280px;display:block;background:#0f1b2b;border-radius:9px}
+.pattern{background:#0f1b2b;border-radius:9px;padding:10px;margin:8px 0}
+.pattern strong{display:block}
+label{display:block;margin-top:8px}
+hr{border:0;border-top:1px solid #34445a;margin:14px 0}
+@media(max-width:480px){
+ body{padding:8px}
+ .card{padding:11px}
+ .metric strong{font-size:14px}
+ canvas{height:230px}
+}
 </style>
 </head>
 
@@ -51,8 +58,8 @@ hr{border:0;border-top:1px solid #34445a;margin:15px 0}
 <div class="card">
 <h3>وضعیت اتصال</h3>
 <p class="success">اتصال مستقیم به API عمومی TSETMC</p>
-<p class="warning">داده‌ها تاریخی هستند؛ قیمت لحظه‌ای هنوز فعال نشده است.</p>
-<small>این برنامه به حساب کارگزاری متصل نمی‌شود و سفارش خرید یا فروش ارسال نمی‌کند.</small>
+<p class="warning">اطلاعات تاریخی؛ قیمت لحظه‌ای هنوز فعال نشده است.</p>
+<small>این برنامه به حساب کارگزاری متصل نمی‌شود و سفارش واقعی ارسال نمی‌کند.</small>
 </div>
 
 <div class="card">
@@ -66,7 +73,7 @@ hr{border:0;border-top:1px solid #34445a;margin:15px 0}
 <div id="stockPanel" class="hidden">
 
 <div class="card">
-<h2>۲. مشخصات نماد انتخاب‌شده</h2>
+<h2>۲. مشخصات نماد</h2>
 <h2 id="stockName">-</h2>
 <p id="stockMeta" class="muted"></p>
 <div class="grid" id="infoMetrics"></div>
@@ -87,14 +94,38 @@ hr{border:0;border-top:1px solid #34445a;margin:15px 0}
 </div>
 
 <div class="card">
-<h2>۵. تاریخچه قیمت و حجم معاملات</h2>
+<h2>۵. نمودار روزانه قیمت</h2>
+<canvas id="priceChart"></canvas>
+<p class="muted">
+خط سفید: قیمت پایانی |
+خط آبی: میانگین ۲۰ روزه |
+خط زرد: میانگین ۵۰ روزه
+</p>
+</div>
+
+<div class="card">
+<h2>۶. شاخص‌های تکنیکال</h2>
+<div class="grid" id="technicalMetrics"></div>
+<div id="technicalSummary" class="status"></div>
+</div>
+
+<div class="card">
+<h2>۷. بررسی الگوهای کلاسیک نمودار</h2>
+<p class="muted">شناسایی اولیه و الگوریتمی روی تاریخچه موجود؛ نتیجه قطعی نیست و باید با بررسی چارت تأیید شود.</p>
+<div id="patternStatus" class="status">در انتظار تحلیل</div>
+<div id="patternResults"></div>
+</div>
+
+<div class="card">
+<h2>۸. تاریخچه قیمت و حجم معاملات</h2>
+<div id="historySummary" class="muted"></div>
 <div class="tableWrap">
 <table>
 <thead>
 <tr>
 <th>تاریخ</th>
-<th>قیمت پایانی</th>
-<th>آخرین قیمت</th>
+<th>پایانی</th>
+<th>آخرین</th>
 <th>کمترین</th>
 <th>بیشترین</th>
 <th>حجم</th>
@@ -109,14 +140,14 @@ hr{border:0;border-top:1px solid #34445a;margin:15px 0}
 </div>
 
 <div class="card">
-<h2>۶. دیده‌بان نمادها</h2>
-<input id="watchInput" placeholder="نمادی برای ذخیره وارد کنید">
+<h2>۹. دیده‌بان نمادها</h2>
+<input id="watchInput" placeholder="نماد را وارد کنید">
 <button onclick="addWatch()">افزودن به دیده‌بان</button>
 <div id="watchList"></div>
 </div>
 
 <div class="card">
-<h2>۷. محاسبه حجم معامله و ریسک</h2>
+<h2>۱۰. محاسبه حجم معامله و ریسک</h2>
 <label>سرمایه (تومان)</label>
 <input id="capital" type="number" value="100000000">
 <label>درصد ریسک</label>
@@ -130,340 +161,794 @@ hr{border:0;border-top:1px solid #34445a;margin:15px 0}
 </div>
 
 <div class="card">
-<h2>۸. یادداشت معاملات</h2>
+<h2>۱۱. یادداشت معاملات</h2>
 <textarea id="notes" rows="4" style="width:100%;background:#0f1b2b;color:white;padding:10px" placeholder="یادداشت خود را بنویسید"></textarea>
 <button onclick="saveNotes()">ذخیره یادداشت</button>
 <small id="saved"></small>
 </div>
 
-<p class="muted"><small>Smart Trader AI v2 | منبع داده: API عمومی TSETMC | فقط خواندن اطلاعات</small></p>
+<p class="muted"><small>Smart Trader AI v3 | منبع داده: TSETMC | حالت فقط خواندن</small></p>
 
 </main>
 
 <script>
-const API = "https://cdn.tsetmc.com/api";
-const $ = id => document.getElementById(id);
+const API="https://cdn.tsetmc.com/api";
+const $=id=>document.getElementById(id);
 
-let selectedCode = "";
-let watch = JSON.parse(localStorage.getItem("sta_symbols") || "[]");
+let watch=JSON.parse(localStorage.getItem("sta_symbols")||"[]");
+let currentHistory=[];
 
-function number(v){
-  const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
+function num(v){
+ const n=Number(v);
+ return Number.isFinite(n)?n:0;
 }
 
 function fa(v){
-  return number(v).toLocaleString("fa-IR");
+ return num(v).toLocaleString("fa-IR");
 }
 
 function dateText(v){
-  const s = String(v || "");
-  if(s.length !== 8) return s;
-  return s.slice(0,4)+"/"+s.slice(4,6)+"/"+s.slice(6,8);
+ const s=String(v||"");
+ if(s.length!==8)return s;
+
+ const gY=Number(s.slice(0,4));
+ const gM=Number(s.slice(4,6));
+ const gD=Number(s.slice(6,8));
+
+ const a=[0,31,59,90,120,151,181,212,243,273,304,334];
+ let jy=(gY<=1600)?0:979;
+ let gy=(gY<=1600)?gY-621:gY-1600;
+ let gy2=gM>2?gy+1:gy;
+
+ let days=365*gy+
+ Math.floor((gy2+3)/4)-
+ Math.floor((gy2+99)/100)+
+ Math.floor((gy2+399)/400)-80+gD+a[gM-1];
+
+ jy+=33*Math.floor(days/12053);
+ days%=12053;
+ jy+=4*Math.floor(days/1461);
+ days%=1461;
+
+ if(days>365){
+  jy+=Math.floor((days-1)/365);
+  days=(days-1)%365;
+ }
+
+ const jm=days<186?1+Math.floor(days/31):
+ 7+Math.floor((days-186)/30);
+
+ const jd=days<186?1+(days%31):
+ 1+((days-186)%30);
+
+ return jy+"/"+String(jm).padStart(2,"0")+"/"+String(jd).padStart(2,"0");
 }
 
 function toman(v){
-  return fa(Math.round(number(v)/10));
+ return fa(Math.round(num(v)/10));
 }
 
 async function api(path){
-  const response = await fetch(API + path, {cache:"no-store"});
-  if(!response.ok){
-    throw new Error("HTTP " + response.status);
-  }
-  return await response.json();
+ const r=await fetch(API+path,{cache:"no-store"});
+ if(!r.ok)throw new Error("HTTP "+r.status);
+ return await r.json();
 }
 
 function metric(title,value,unit=""){
-  const box = document.createElement("div");
-  box.className = "metric";
+ const box=document.createElement("div");
+ box.className="metric";
 
-  const caption = document.createElement("small");
-  caption.textContent = title;
+ const small=document.createElement("small");
+ small.textContent=title;
 
-  const strong = document.createElement("strong");
-  strong.textContent = value + (unit ? " " + unit : "");
+ const strong=document.createElement("strong");
+ strong.textContent=value+(unit?" "+unit:"");
 
-  box.append(caption,strong);
-  return box;
+ box.append(small,strong);
+ return box;
 }
 
 async function searchSymbol(){
-  const q = $("symbol").value.trim();
-  if(!q) return;
+ const q=$("symbol").value.trim();
+ if(!q)return;
 
-  $("searchBtn").disabled = true;
-  $("searchStatus").textContent = "در حال جست‌وجو...";
-  $("searchResults").replaceChildren();
+ $("searchBtn").disabled=true;
+ $("searchStatus").textContent="در حال جست‌وجو...";
+ $("searchResults").replaceChildren();
 
-  try{
-    const data = await api("/Instrument/GetInstrumentSearch/" + encodeURIComponent(q));
-    const items = data.instrumentSearch || [];
+ try{
+  const d=await api("/Instrument/GetInstrumentSearch/"+encodeURIComponent(q));
+  const items=d.instrumentSearch||[];
 
-    items.sort((a,b)=>{
-      const ae = a.lVal18AFC === q ? 0 : 1;
-      const be = b.lVal18AFC === q ? 0 : 1;
-      return ae-be;
-    });
+  items.sort((a,b)=>{
+   return (a.lVal18AFC===q?0:1)-(b.lVal18AFC===q?0:1);
+  });
 
-    if(!items.length){
-      $("searchStatus").textContent = "نمادی پیدا نشد.";
-      return;
-    }
-
-    $("searchStatus").textContent =
-      "تعداد نتایج: " + fa(items.length) + " — نماد موردنظر را انتخاب کنید.";
-
-    items.slice(0,25).forEach(item=>{
-      const btn = document.createElement("button");
-      btn.className = "resultItem";
-      btn.textContent =
-        (item.lVal18AFC || "") + " | " +
-        (item.lVal30 || "") + " | " +
-        (item.flowTitle || "");
-
-      btn.onclick = ()=>loadStock(item);
-      $("searchResults").appendChild(btn);
-    });
-
-  }catch(e){
-    $("searchStatus").textContent = "خطا در دریافت اطلاعات: " + e.message;
-  }finally{
-    $("searchBtn").disabled = false;
+  if(!items.length){
+   $("searchStatus").textContent="نمادی پیدا نشد.";
+   return;
   }
+
+  $("searchStatus").textContent=
+   "تعداد نتایج: "+fa(items.length)+" — نماد موردنظر را انتخاب کنید.";
+
+  items.slice(0,30).forEach(item=>{
+   const b=document.createElement("button");
+   b.className="resultItem";
+   b.textContent=(item.lVal18AFC||"")+" | "+
+    (item.lVal30||"")+" | "+(item.flowTitle||"");
+
+   b.onclick=()=>loadStock(item);
+   $("searchResults").appendChild(b);
+  });
+
+ }catch(e){
+  $("searchStatus").textContent="خطا در جست‌وجو: "+e.message;
+ }finally{
+  $("searchBtn").disabled=false;
+ }
 }
 
 async function loadStock(item){
-  const code = String(item.insCode || "");
-  if(!/^\d{8,20}$/.test(code)){
-    alert("کد نماد معتبر نیست.");
-    return;
+ const code=String(item.insCode||"");
+
+ if(!/^\d{8,20}$/.test(code)){
+  alert("کد نماد معتبر نیست.");
+  return;
+ }
+
+ $("stockPanel").classList.remove("hidden");
+ $("stockPanel").scrollIntoView({behavior:"smooth"});
+
+ $("stockName").textContent=item.lVal18AFC||item.lVal30||"نماد";
+ $("stockMeta").textContent="در حال دریافت اطلاعات...";
+ [
+  "infoMetrics","priceMetrics","moneyMetrics",
+  "technicalMetrics","historyRows","patternResults"
+ ].forEach(id=>$(id).replaceChildren());
+
+ $("moneyStatus").textContent="در حال دریافت اطلاعات...";
+ $("technicalSummary").textContent="در حال محاسبه...";
+ $("patternStatus").textContent="در حال بررسی الگوها...";
+
+ try{
+  // مشخصات نماد
+  const infoD=await api("/Instrument/GetInstrumentInfo/"+code);
+  const info=infoD.instrumentInfo;
+
+  if(!info||String(info.insCode)!==code){
+   throw new Error("هویت نماد تأیید نشد.");
   }
 
-  selectedCode = code;
-  $("stockPanel").classList.remove("hidden");
-  $("stockName").textContent = item.lVal18AFC || item.lVal30 || "نماد";
-  $("stockMeta").textContent = "در حال دریافت اطلاعات نماد...";
-  $("infoMetrics").replaceChildren();
-  $("priceMetrics").replaceChildren();
-  $("moneyMetrics").replaceChildren();
-  $("historyRows").replaceChildren();
-  $("moneyStatus").textContent = "در حال دریافت اطلاعات...";
-  $("moneyConclusion").textContent = "";
+  $("stockName").textContent=info.lVal18AFC||item.lVal18AFC;
+  $("stockMeta").textContent=
+   (info.lVal30||"")+" | صنعت: "+
+   (info.sector?.lSecVal||"نامشخص")+" | "+(info.flowTitle||"");
 
-  $("stockPanel").scrollIntoView({behavior:"smooth"});
+  $("infoMetrics").append(
+   metric("EPS برآوردی",info.eps?.estimatedEPS||"نامشخص"),
+   metric("P/E صنعت",info.eps?.sectorPE??"نامشخص"),
+   metric("کمترین قیمت سال",fa(info.minYear),"ریال"),
+   metric("بیشترین قیمت سال",fa(info.maxYear),"ریال")
+  );
+
+  // دریافت 365 رکورد
+  const historyD=await api(
+   "/ClosingPrice/GetClosingPriceDailyList/"+code+"/365"
+  );
+
+  const raw=historyD.closingPriceDaily||[];
+
+  const data=raw.filter(x=>
+   String(x.insCode)===code&&
+   num(x.qTotTran5J)>0&&
+   num(x.zTotTran)>0&&
+   num(x.pClosing)>0
+  ).sort((a,b)=>num(a.dEven)-num(b.dEven));
+
+  if(data.length<20){
+   throw new Error("تعداد روزهای معاملاتی معتبر برای تحلیل کافی نیست.");
+  }
+
+  currentHistory=data;
+
+  const latest=data[data.length-1];
+
+  $("priceDate").textContent=
+   "آخرین روز معاملاتی: "+dateText(latest.dEven);
+
+  $("priceMetrics").append(
+   metric("قیمت پایانی",fa(latest.pClosing),"ریال"),
+   metric("آخرین قیمت",fa(latest.pDrCotVal),"ریال"),
+   metric("کمترین قیمت روز",fa(latest.priceMin),"ریال"),
+   metric("بیشترین قیمت روز",fa(latest.priceMax),"ریال"),
+   metric("حجم معاملات",fa(latest.qTotTran5J),"سهم"),
+   metric("ارزش معاملات",toman(latest.qTotCap),"تومان")
+  );
+
+  $("historySummary").textContent=
+   "رکورد خام دریافتی: "+fa(raw.length)+
+   " | روزهای دارای معامله: "+fa(data.length)+
+   " | از "+dateText(data[0].dEven)+
+   " تا "+dateText(latest.dEven);
+
+  // تاریخچه جدول
+  data.slice().reverse().slice(0,40).forEach(x=>{
+   const tr=document.createElement("tr");
+   [
+    dateText(x.dEven),
+    fa(x.pClosing),
+    fa(x.pDrCotVal),
+    fa(x.priceMin),
+    fa(x.priceMax),
+    fa(x.qTotTran5J),
+    toman(x.qTotCap)
+   ].forEach(v=>{
+    const td=document.createElement("td");
+    td.textContent=v;
+    tr.appendChild(td);
+   });
+   $("historyRows").appendChild(tr);
+  });
+
+  // اندیکاتورها
+  const tech=calculateIndicators(data);
+  showTechnical(tech,data);
+
+  // نمودار
+  drawChart(data,tech);
+  detectPatterns(data);
+
+  // اطلاعات حقیقی حقوقی آخرین روز دارای معامله
+  $("moneyDate").textContent=
+   "تاریخ اطلاعات: "+dateText(latest.dEven);
 
   try{
-    const infoData = await api("/Instrument/GetInstrumentInfo/" + code);
-    const info = infoData.instrumentInfo;
+   const md=await api(
+    "/ClientType/GetClientTypeHistory/"+code+"/"+latest.dEven
+   );
 
-    if(!info || String(info.insCode) !== code){
-      throw new Error("هویت نماد در پاسخ سرور تأیید نشد.");
-    }
+   const c=md.clientType;
 
-    $("stockName").textContent = info.lVal18AFC || item.lVal18AFC;
-    $("stockMeta").textContent =
-      (info.lVal30 || "") + " | صنعت: " +
-      (info.sector?.lSecVal || "نامشخص") + " | " +
-      (info.flowTitle || "");
+   if(!c||String(c.insCode)!==code){
+    throw new Error("هویت پاسخ تأیید نشد.");
+   }
 
-    $("infoMetrics").append(
-      metric("EPS برآوردی",info.eps?.estimatedEPS || "نامشخص"),
-      metric("P/E صنعت",info.eps?.sectorPE ?? "نامشخص"),
-      metric("کمترین قیمت سال",fa(info.minYear),"ریال"),
-      metric("بیشترین قیمت سال",fa(info.maxYear),"ریال")
-    );
-
-    const histData = await api(
-      "/ClosingPrice/GetClosingPriceDailyList/" + code + "/30"
-    );
-
-    const allRows = histData.closingPriceDaily || [];
-    const validRows = allRows
-      .filter(x =>
-        String(x.insCode) === code &&
-        number(x.qTotTran5J) > 0 &&
-        number(x.zTotTran) > 0
-      )
-      .sort((a,b)=>number(b.dEven)-number(a.dEven));
-
-    if(!validRows.length){
-      throw new Error("تاریخچه معتبر معاملاتی پیدا نشد.");
-    }
-
-    const latest = validRows[0];
-
-    $("priceDate").textContent =
-      "آخرین روز معاملاتی دارای حجم: " + dateText(latest.dEven);
-
-    $("priceMetrics").append(
-      metric("قیمت پایانی",fa(latest.pClosing),"ریال"),
-      metric("آخرین قیمت ثبت‌شده",fa(latest.pDrCotVal),"ریال"),
-      metric("کمترین قیمت روز",fa(latest.priceMin),"ریال"),
-      metric("بیشترین قیمت روز",fa(latest.priceMax),"ریال"),
-      metric("حجم معاملات",fa(latest.qTotTran5J),"سهم"),
-      metric("ارزش معاملات",toman(latest.qTotCap),"تومان")
-    );
-
-    validRows.slice(0,20).forEach(x=>{
-      const tr = document.createElement("tr");
-      const values = [
-        dateText(x.dEven),
-        fa(x.pClosing),
-        fa(x.pDrCotVal),
-        fa(x.priceMin),
-        fa(x.priceMax),
-        fa(x.qTotTran5J),
-        toman(x.qTotCap)
-      ];
-
-      values.forEach(v=>{
-        const td = document.createElement("td");
-        td.textContent = v;
-        tr.appendChild(td);
-      });
-
-      $("historyRows").appendChild(tr);
-    });
-
-    $("moneyDate").textContent =
-      "اطلاعات حقیقی و حقوقی در تاریخ " + dateText(latest.dEven);
-
-    try{
-      const moneyData = await api(
-        "/ClientType/GetClientTypeHistory/" + code + "/" + latest.dEven
-      );
-
-      const c = moneyData.clientType;
-      if(!c || String(c.insCode) !== code){
-        throw new Error("پاسخ اطلاعات حقیقی و حقوقی معتبر نیست.");
-      }
-
-      renderMoney(c,latest);
-
-    }catch(e){
-      $("moneyStatus").textContent =
-        "اطلاعات حقیقی و حقوقی دریافت نشد: " + e.message;
-    }
+   renderMoney(c,latest);
 
   }catch(e){
-    $("stockMeta").textContent = "خطا: " + e.message;
-    $("moneyStatus").textContent = "دریافت اطلاعات کامل نشد.";
+   $("moneyStatus").textContent=
+    "اطلاعات حقیقی و حقوقی دریافت نشد: "+e.message;
   }
+
+ }catch(e){
+  $("stockMeta").textContent="خطا: "+e.message;
+  $("patternStatus").textContent="تحلیل کامل انجام نشد.";
+  $("moneyStatus").textContent="دریافت اطلاعات کامل نشد.";
+ }
 }
 
 function renderMoney(c,latest){
-  const buyI = number(c.buy_I_Volume);
-  const sellI = number(c.sell_I_Volume);
-  const buyN = number(c.buy_N_Volume);
-  const sellN = number(c.sell_N_Volume);
+ const buyI=num(c.buy_I_Volume);
+ const sellI=num(c.sell_I_Volume);
+ const buyN=num(c.buy_N_Volume);
+ const sellN=num(c.sell_N_Volume);
 
-  const netVolume = buyI-sellI;
-  const netValue = number(c.buy_I_Value)-number(c.sell_I_Value);
+ const net=buyI-sellI;
+ const netValue=num(c.buy_I_Value)-num(c.sell_I_Value);
 
-  const buyCount = number(c.buy_I_Count);
-  const sellCount = number(c.sell_I_Count);
+ const buyCount=num(c.buy_I_Count);
+ const sellCount=num(c.sell_I_Count);
 
-  const avgBuy = buyCount ? buyI/buyCount : 0;
-  const avgSell = sellCount ? sellI/sellCount : 0;
-  const power = avgSell ? avgBuy/avgSell : 0;
+ const avgBuy=buyCount?buyI/buyCount:0;
+ const avgSell=sellCount?sellI/sellCount:0;
+ const power=avgSell?avgBuy/avgSell:0;
 
-  const total = buyI+buyN;
-  const marketVolume = number(latest.qTotTran5J);
-  const match = Math.abs(total-marketVolume) < 1;
+ const total=buyI+buyN;
+ const matched=Math.abs(total-num(latest.qTotTran5J))<1;
 
-  $("moneyStatus").textContent =
-    "داده دریافت شد. تطبیق حجم خرید با حجم معاملات: " +
-    (match ? "سازگار" : "نیازمند بررسی");
+ $("moneyStatus").textContent=
+  "داده دریافت شد | تطبیق مجموع خرید با حجم معاملات: "+
+  (matched?"سازگار":"نیازمند بررسی");
 
-  $("moneyMetrics").append(
-    metric("خالص خرید حقیقی",fa(netVolume),"سهم"),
-    metric("خالص ارزش خرید حقیقی",toman(netValue),"تومان"),
-    metric("میانگین خرید هر کد حقیقی",fa(Math.round(avgBuy)),"سهم"),
-    metric("میانگین فروش هر کد حقیقی",fa(Math.round(avgSell)),"سهم"),
-    metric("قدرت خریدار به فروشنده",power ? power.toFixed(2) : "نامشخص"),
-    metric("تعداد خریداران حقیقی",fa(buyCount),"کد"),
-    metric("تعداد فروشندگان حقیقی",fa(sellCount),"کد"),
-    metric("خالص حجم حقوقی",fa(buyN-sellN),"سهم")
-  );
+ $("moneyMetrics").append(
+  metric("خالص خرید حقیقی",fa(net),"سهم"),
+  metric("خالص ارزش خرید حقیقی",toman(netValue),"تومان"),
+  metric("میانگین خرید هر کد حقیقی",fa(avgBuy),"سهم"),
+  metric("میانگین فروش هر کد حقیقی",fa(avgSell),"سهم"),
+  metric("قدرت خریدار به فروشنده",power?power.toFixed(2):"نامشخص"),
+  metric("تعداد خریداران حقیقی",fa(buyCount),"کد"),
+  metric("تعداد فروشندگان حقیقی",fa(sellCount),"کد"),
+  metric("خالص حجم حقوقی",fa(buyN-sellN),"سهم")
+ );
 
-  const conclusion =
-    netVolume > 0 ? "خالص خرید حقیقی مثبت است." :
-    netVolume < 0 ? "خالص فروش حقیقی و خروج مالکیت از حقیقی‌ها ثبت شده است." :
-    "خالص خرید و فروش حقیقی برابر است.";
+ $("moneyConclusion").textContent=
+  net>0?"خالص خرید حقیقی مثبت است.":
+  net<0?"خالص فروش حقیقی و انتقال مالکیت به حقوقی ثبت شده است.":
+  "خالص خرید و فروش حقیقی برابر است.";
 
-  $("moneyConclusion").textContent = conclusion;
-  $("moneyConclusion").className =
-    netVolume > 0 ? "green" : netVolume < 0 ? "red" : "muted";
+ $("moneyConclusion").className=net>0?"green":net<0?"red":"muted";
 }
 
-function addWatch(){
-  const s = $("watchInput").value.trim();
-  if(!s || watch.includes(s)) return;
+// میانگین متحرک ساده
+function sma(values,period){
+ return values.map((v,i)=>{
+  if(i<period-1)return null;
+  let sum=0;
+  for(let j=i-period+1;j<=i;j++)sum+=values[j];
+  return sum/period;
+ });
+}
 
-  watch.push(s);
-  localStorage.setItem("sta_symbols",JSON.stringify(watch));
-  $("watchInput").value = "";
-  renderWatch();
+// میانگین متحرک نمایی
+function ema(values,period){
+ const out=Array(values.length).fill(null);
+ if(values.length<period)return out;
+
+ let sum=0;
+ for(let i=0;i<period;i++)sum+=values[i];
+
+ let prev=sum/period;
+ out[period-1]=prev;
+ const alpha=2/(period+1);
+
+ for(let i=period;i<values.length;i++){
+  prev=values[i]*alpha+prev*(1-alpha);
+  out[i]=prev;
+ }
+ return out;
+}
+
+function calculateIndicators(data){
+ const close=data.map(x=>num(x.pClosing));
+ const volumes=data.map(x=>num(x.qTotTran5J));
+
+ const ma20=sma(close,20);
+ const ma50=sma(close,50);
+ const ma200=sma(close,200);
+ const vol20=sma(volumes,20);
+
+ // RSI ساده 14 دوره
+ let gain=0,loss=0;
+ for(let i=Math.max(1,close.length-14);i<close.length;i++){
+  const diff=close[i]-close[i-1];
+  if(diff>0)gain+=diff;
+  else loss-=diff;
+ }
+
+ const period=Math.min(14,close.length-1);
+ const ag=gain/period;
+ const al=loss/period;
+ const rsi=al===0?100:100-(100/(1+ag/al));
+
+ // MACD
+ const e12=ema(close,12);
+ const e26=ema(close,26);
+ const macd=[];
+ const macdValues=[];
+ const macdIndexes=[];
+
+ for(let i=0;i<close.length;i++){
+  if(e12[i]!==null&&e26[i]!==null){
+   const v=e12[i]-e26[i];
+   macd[i]=v;
+   macdValues.push(v);
+   macdIndexes.push(i);
+  }else macd[i]=null;
+ }
+
+ const sigValues=ema(macdValues,9);
+ const signal=Array(close.length).fill(null);
+
+ macdIndexes.forEach((idx,j)=>{
+  signal[idx]=sigValues[j];
+ });
+
+ const last=close.length-1;
+
+ return {
+  close:close[last],
+  ma20:ma20[last],
+  ma50:ma50[last],
+  ma200:ma200[last],
+  rsi:rsi,
+  macd:macd[last],
+  signal:signal[last],
+  vol20:vol20[last],
+  ma20Series:ma20,
+  ma50Series:ma50,
+  macdSeries:macd,
+  signalSeries:signal
+ };
+}
+
+function showTechnical(t,data){
+ $("technicalMetrics").append(
+  metric("میانگین ۲۰ روزه",t.ma20?fa(Math.round(t.ma20)):"نامشخص","ریال"),
+  metric("میانگین ۵۰ روزه",t.ma50?fa(Math.round(t.ma50)):"نامشخص","ریال"),
+  metric("میانگین ۲۰۰ روزه",t.ma200?fa(Math.round(t.ma200)):"داده کافی نیست","ریال"),
+  metric("RSI 14",t.rsi.toFixed(2)),
+  metric("MACD",t.macd===null?"نامشخص":t.macd.toFixed(2)),
+  metric("خط سیگنال MACD",t.signal===null?"نامشخص":t.signal.toFixed(2)),
+  metric("میانگین حجم ۲۰ روزه",t.vol20?fa(Math.round(t.vol20)):"نامشخص","سهم")
+ );
+
+ const comments=[];
+
+ comments.push(t.ma20&&t.close>t.ma20?
+  "قیمت بالاتر از میانگین ۲۰ روزه است.":
+  "قیمت پایین‌تر از میانگین ۲۰ روزه است.");
+
+ if(t.ma50)comments.push(t.close>t.ma50?
+  "قیمت بالاتر از میانگین ۵۰ روزه است.":
+  "قیمت پایین‌تر از میانگین ۵۰ روزه است.");
+
+ if(t.ma200)comments.push(t.close>t.ma200?
+  "قیمت بالاتر از میانگین ۲۰۰ روزه است.":
+  "قیمت پایین‌تر از میانگین ۲۰۰ روزه است.");
+
+ comments.push(t.rsi>=70?"RSI در محدوده اشباع خرید است.":
+  t.rsi<=30?"RSI در محدوده اشباع فروش است.":
+  "RSI در محدوده میانی است.");
+
+ if(t.macd!==null&&t.signal!==null){
+  comments.push(t.macd>t.signal?
+   "MACD بالاتر از خط سیگنال است.":
+   "MACD پایین‌تر از خط سیگنال است.");
+ }
+
+ $("technicalSummary").textContent=comments.join(" ");
+}
+
+// رسم نمودار قیمت و میانگین‌ها
+function drawChart(data,t){
+ const canvas=$("priceChart");
+ const rect=canvas.getBoundingClientRect();
+ const ratio=window.devicePixelRatio||1;
+ const width=Math.max(300,rect.width);
+ const height=Math.max(200,rect.height);
+
+ canvas.width=width*ratio;
+ canvas.height=height*ratio;
+
+ const ctx=canvas.getContext("2d");
+ ctx.scale(ratio,ratio);
+
+ const left=45,right=12,top=15,bottom=30;
+ const plotW=width-left-right;
+ const plotH=height-top-bottom;
+
+ const values=data.map(x=>num(x.pClosing));
+ const max=Math.max(...values);
+ const min=Math.min(...values);
+ const range=max-min||1;
+
+ const x=i=>left+i/(values.length-1)*plotW;
+ const y=v=>top+(max-v)/range*plotH;
+
+ ctx.fillStyle="#0f1b2b";
+ ctx.fillRect(0,0,width,height);
+
+ ctx.font="10px Tahoma";
+ ctx.strokeStyle="#34445a";
+ ctx.fillStyle="#aab8ca";
+ ctx.lineWidth=1;
+
+ for(let i=0;i<=4;i++){
+  const yy=top+i*plotH/4;
+  ctx.beginPath();
+  ctx.moveTo(left,yy);
+  ctx.lineTo(width-right,yy);
+  ctx.stroke();
+  const price=max-i*range/4;
+  ctx.fillText(Math.round(price),3,yy+3);
+ }
+
+ // قیمت پایانی
+ ctx.beginPath();
+ ctx.strokeStyle="#f0f4fa";
+ ctx.lineWidth=1.7;
+ values.forEach((v,i)=>{
+  if(i===0)ctx.moveTo(x(i),y(v));
+  else ctx.lineTo(x(i),y(v));
+ });
+ ctx.stroke();
+
+ // MA20
+ function drawLine(series,color){
+  ctx.beginPath();
+  ctx.strokeStyle=color;
+  ctx.lineWidth=1.5;
+  let started=false;
+
+  series.forEach((v,i)=>{
+   if(v===null||v===undefined)return;
+   if(!started){
+    ctx.moveTo(x(i),y(v));
+    started=true;
+   }else ctx.lineTo(x(i),y(v));
+  });
+  ctx.stroke();
+ }
+
+ drawLine(t.ma20Series,"#46a6ff");
+ drawLine(t.ma50Series,"#f3c653");
+
+ ctx.fillStyle="#aab8ca";
+ ctx.fillText(dateText(data[0].dEven),left,height-8);
+ ctx.fillText(dateText(data[data.length-1].dEven),width-100,height-8);
+}
+
+// نقاط بازگشتی
+function pivots(data,key,type,r=2){
+ const out=[];
+ for(let i=r;i<data.length-r;i++){
+  const v=num(data[i][key]);
+  let ok=true;
+
+  for(let j=i-r;j<=i+r;j++){
+   if(j===i)continue;
+   const other=num(data[j][key]);
+   if(type==="high"&&other>v)ok=false;
+   if(type==="low"&&other<v)ok=false;
+  }
+  if(ok)out.push({i,v});
+ }
+ return out;
+}
+
+function regression(points){
+ if(points.length<2)return null;
+ const n=points.length;
+ const mx=points.reduce((a,p)=>a+p.i,0)/n;
+ const my=points.reduce((a,p)=>a+p.v,0)/n;
+ let a=0,b=0;
+
+ points.forEach(p=>{
+  a+=(p.i-mx)*(p.v-my);
+  b+=(p.i-mx)**2;
+ });
+
+ const slope=b?a/b:0;
+ return {slope,intercept:my-slope*mx};
+}
+
+function lineAt(line,i){
+ return line.slope*i+line.intercept;
+}
+
+function detectPatterns(data){
+ const out=[];
+ const n=data.length;
+ const recent=data.slice(-100);
+ const offset=n-recent.length;
+
+ const highs=pivots(recent,"priceMax","high").map(p=>({...p,i:p.i+offset}));
+ const lows=pivots(recent,"priceMin","low").map(p=>({...p,i:p.i+offset}));
+
+ // سر و شانه
+ let hs=false,ihs=false;
+
+ for(let i=Math.max(0,highs.length-5);i<highs.length-2;i++){
+  const a=highs[i],b=highs[i+1],c=highs[i+2];
+  const shoulders=Math.abs(a.v-c.v)/Math.max(a.v,c.v);
+  if(b.v>a.v*1.02&&b.v>c.v*1.02&&shoulders<0.07){
+   hs=true;
+  }
+ }
+
+ for(let i=Math.max(0,lows.length-5);i<lows.length-2;i++){
+  const a=lows[i],b=lows[i+1],c=lows[i+2];
+  const shoulders=Math.abs(a.v-c.v)/Math.max(a.v,c.v);
+  if(b.v<a.v*0.98&&b.v<c.v*0.98&&shoulders<0.07){
+   ihs=true;
+  }
+ }
+
+ if(hs)out.push(["سر و شانه احتمالی","سه قله با قله میانی بالاتر و دو شانه تقریباً هم‌سطح دیده شده‌اند."]);
+ if(ihs)out.push(["سر و شانه معکوس احتمالی","سه کف با کف میانی پایین‌تر و دو شانه تقریباً هم‌سطح دیده شده‌اند."]);
+
+ // سقف و کف دوقلو / سه‌قلو
+ let doubleTop=false,doubleBottom=false;
+ let tripleTop=false,tripleBottom=false;
+
+ const recentHigh=highs.slice(-7);
+ const recentLow=lows.slice(-7);
+
+ for(let i=0;i<recentHigh.length-1;i++){
+  for(let j=i+1;j<recentHigh.length;j++){
+   const a=recentHigh[i],b=recentHigh[j];
+   const diff=Math.abs(a.v-b.v)/Math.max(a.v,b.v);
+   const middle=data.slice(a.i+1,b.i);
+   const valley=middle.length?Math.min(...middle.map(x=>num(x.priceMin))):Math.min(a.v,b.v);
+   if(b.i-a.i>=5&&b.i-a.i<=40&&diff<0.025&&valley<Math.min(a.v,b.v)*0.96){
+    doubleTop=true;
+   }
+  }
+ }
+
+ for(let i=0;i<recentLow.length-1;i++){
+  for(let j=i+1;j<recentLow.length;j++){
+   const a=recentLow[i],b=recentLow[j];
+   const diff=Math.abs(a.v-b.v)/Math.max(a.v,b.v);
+   const middle=data.slice(a.i+1,b.i);
+   const peak=middle.length?Math.max(...middle.map(x=>num(x.priceMax))):Math.max(a.v,b.v);
+   if(b.i-a.i>=5&&b.i-a.i<=40&&diff<0.025&&peak>Math.max(a.v,b.v)*1.04){
+    doubleBottom=true;
+   }
+  }
+ }
+
+ for(let i=Math.max(0,recentHigh.length-5);i<recentHigh.length-2;i++){
+  const a=recentHigh[i],b=recentHigh[i+1],c=recentHigh[i+2];
+  const spread=(Math.max(a.v,b.v,c.v)-Math.min(a.v,b.v,c.v))/((a.v+b.v+c.v)/3);
+  if(c.i-a.i<=55&&spread<0.035)tripleTop=true;
+ }
+
+ for(let i=Math.max(0,recentLow.length-5);i<recentLow.length-2;i++){
+  const a=recentLow[i],b=recentLow[i+1],c=recentLow[i+2];
+  const spread=(Math.max(a.v,b.v,c.v)-Math.min(a.v,b.v,c.v))/((a.v+b.v+c.v)/3);
+  if(c.i-a.i<=55&&spread<0.035)tripleBottom=true;
+ }
+
+ if(tripleTop)out.push(["سقف سه‌قلو احتمالی","سه قله نزدیک به یک محدوده قیمتی شناسایی شده‌اند."]);
+ else if(doubleTop)out.push(["سقف دوقلو احتمالی","دو قله نزدیک به یک محدوده قیمتی با اصلاح بین آن‌ها دیده شده‌اند."]);
+
+ if(tripleBottom)out.push(["کف سه‌قلو احتمالی","سه کف نزدیک به یک محدوده قیمتی شناسایی شده‌اند."]);
+ else if(doubleBottom)out.push(["کف دوقلو احتمالی","دو کف نزدیک به یک محدوده قیمتی با بازگشت بین آن‌ها دیده شده‌اند."]);
+
+ // مثلث‌ها و کنج‌ها
+ const h=highs.slice(-5);
+ const l=lows.slice(-5);
+ const upper=regression(h);
+ const lower=regression(l);
+
+ if(upper&&lower&&n>=30){
+  const start=n-30,end=n-1;
+  const gapStart=lineAt(upper,start)-lineAt(lower,start);
+  const gapEnd=lineAt(upper,end)-lineAt(lower,end);
+  const avg=data.slice(-30).reduce((s,x)=>s+num(x.pClosing),0)/30;
+
+  const us=upper.slope/avg;
+  const ls=lower.slope/avg;
+
+  if(gapStart>0&&gapEnd>0&&gapEnd<gapStart*0.80){
+   if(us< -0.0005&&ls>0.0005){
+    out.push(["مثلث متقارن احتمالی","خط مقاومت نزولی و حمایت صعودی در حال نزدیک‌شدن هستند."]);
+   }else if(Math.abs(us)<0.0005&&ls>0.0005){
+    out.push(["مثلث صعودی احتمالی","مقاومت تقریباً افقی و حمایت صعودی شناسایی شده‌اند."]);
+   }else if(Math.abs(ls)<0.0005&&us< -0.0005){
+    out.push(["مثلث نزولی احتمالی","حمایت تقریباً افقی و مقاومت نزولی شناسایی شده‌اند."]);
+   }else if(us>0&&ls>0){
+    out.push(["کنج صعودی احتمالی","هر دو خط روند صعودی‌اند و فاصله آن‌ها در حال کاهش است."]);
+   }else if(us<0&&ls<0){
+    out.push(["کنج نزولی احتمالی","هر دو خط روند نزولی‌اند و فاصله آن‌ها در حال کاهش است."]);
+   }
+  }
+ }
+
+ // پرچم: حرکت سریع قبلی و تثبیت کوتاه بعد از آن
+ if(n>=40){
+  const impulse=data[n-16].pClosing/data[n-36].pClosing-1;
+  const flag=data.slice(-15);
+  const maxH=Math.max(...flag.map(x=>num(x.priceMax)));
+  const minL=Math.min(...flag.map(x=>num(x.priceMin)));
+  const range=(maxH-minL)/Math.max(1,minL);
+
+  const first=flag[0].pClosing;
+  const last=flag[flag.length-1].pClosing;
+  const drift=last/first-1;
+
+  if(impulse>0.10&&range<0.09&&drift<0.04){
+   out.push(["پرچم صعودی احتمالی","حرکت صعودی قبلی همراه با دوره تثبیت کوتاه دیده شده است."]);
+  }else if(impulse< -0.10&&range<0.09&&drift> -0.04){
+   out.push(["پرچم نزولی احتمالی","حرکت نزولی قبلی همراه با دوره تثبیت کوتاه دیده شده است."]);
+  }
+ }
+
+ $("patternResults").replaceChildren();
+
+ if(!out.length){
+  $("patternStatus").textContent="الگوی کلاسیک با معیارهای اولیه این نسخه تأیید نشد.";
+  return;
+ }
+
+ $("patternStatus").textContent=
+  "تعداد نامزدهای شناسایی‌شده: "+fa(out.length)+" — نیازمند بررسی چشمی";
+
+ out.forEach(([name,desc])=>{
+  const box=document.createElement("div");
+  box.className="pattern";
+
+  const strong=document.createElement("strong");
+  strong.textContent=name;
+
+  const p=document.createElement("small");
+  p.textContent=desc;
+
+  box.append(strong,p);
+  $("patternResults").appendChild(box);
+ });
+}
+
+// دیده‌بان
+function addWatch(){
+ const s=$("watchInput").value.trim();
+ if(!s||watch.includes(s))return;
+
+ watch.push(s);
+ localStorage.setItem("sta_symbols",JSON.stringify(watch));
+ $("watchInput").value="";
+ renderWatch();
 }
 
 function renderWatch(){
-  const box = $("watchList");
-  box.replaceChildren();
+ const box=$("watchList");
+ box.replaceChildren();
 
-  watch.forEach(s=>{
-    const btn = document.createElement("button");
-    btn.textContent = s;
-    btn.className = "resultItem";
-    btn.onclick = ()=>{
-      $("symbol").value = s;
-      searchSymbol();
-      window.scrollTo({top:0,behavior:"smooth"});
-    };
-    box.appendChild(btn);
-  });
+ watch.forEach(s=>{
+  const b=document.createElement("button");
+  b.className="resultItem";
+  b.textContent=s;
+  b.onclick=()=>{
+   $("symbol").value=s;
+   searchSymbol();
+   window.scrollTo({top:0,behavior:"smooth"});
+  };
+  box.appendChild(b);
+ });
 }
 
+// مدیریت ریسک
 function calc(){
-  const c = number($("capital").value);
-  const r = number($("risk").value)/100;
-  const e = number($("entry").value);
-  const st = number($("stop").value);
+ const c=num($("capital").value);
+ const r=num($("risk").value)/100;
+ const e=num($("entry").value);
+ const st=num($("stop").value);
 
-  const loss = e-st;
+ if(c<=0||r<=0||e<=0||st<=0||st>=e){
+  $("calcResult").textContent=
+   "مقادیر را بررسی کنید؛ حد ضرر باید کمتر از قیمت ورود باشد.";
+  return;
+ }
 
-  if(c<=0 || r<=0 || e<=0 || loss<=0){
-    $("calcResult").textContent =
-      "مقادیر را بررسی کنید؛ حد ضرر باید کمتر از قیمت ورود باشد.";
-    return;
-  }
+ const riskMoney=c*r;
+ const qty=Math.floor(riskMoney/(e-st));
+ const cost=qty*e;
 
-  const riskMoney = c*r;
-  const qty = Math.floor(riskMoney/loss);
-  const totalCost = qty*e;
-
-  $("calcResult").textContent =
-    "ریسک مجاز: " + fa(riskMoney) +
-    " تومان | تعداد تقریبی: " + fa(qty) +
-    " سهم | ارزش خرید: " + fa(totalCost) + " تومان";
+ $("calcResult").textContent=
+  "ریسک مجاز: "+fa(riskMoney)+
+  " تومان | تعداد تقریبی: "+fa(qty)+
+  " سهم | ارزش خرید: "+fa(cost)+" تومان";
 }
 
+// یادداشت
 function saveNotes(){
-  localStorage.setItem("sta_notes",$("notes").value);
-  $("saved").textContent = "ذخیره شد.";
+ localStorage.setItem("sta_notes",$("notes").value);
+ $("saved").textContent="ذخیره شد.";
 }
 
-$("notes").value = localStorage.getItem("sta_notes") || "";
+$("notes").value=localStorage.getItem("sta_notes")||"";
 renderWatch();
 
 $("symbol").addEventListener("keydown",e=>{
-  if(e.key==="Enter") searchSymbol();
+ if(e.key==="Enter")searchSymbol();
+});
+
+window.addEventListener("resize",()=>{
+ if(currentHistory.length){
+  const closes=currentHistory.map(x=>num(x.pClosing));
+  drawChart(currentHistory,{
+   ma20Series:sma(closes,20),
+   ma50Series:sma(closes,50)
+  });
+ }
 });
 
 if("serviceWorker" in navigator){
-  window.addEventListener("load",()=>{
-    navigator.serviceWorker.register("./sw.js").catch(()=>{});
-  });
+ window.addEventListener("load",()=>{
+  navigator.serviceWorker.register("./sw.js").catch(()=>{});
+ });
 }
 </script>
 </body>
