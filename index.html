@@ -1,954 +1,1318 @@
 <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#101827">
-<link rel="manifest" href="manifest.webmanifest">
-<title>Smart Trader AI v3</title>
-<style>
-:root{color-scheme:dark}
-*{box-sizing:border-box}
-body{margin:0;background:#101827;color:#eef3fb;font-family:Tahoma,Arial,sans-serif;padding:14px;line-height:1.9}
-main{max-width:1050px;margin:auto}
-h1{font-size:24px}
-h2{font-size:18px}
-h3{font-size:15px}
-.card{background:#1b293b;border:1px solid #34445a;border-radius:14px;padding:15px;margin:13px 0;overflow:hidden}
-input,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #53657c;background:#0f1b2b;color:white;margin:4px;max-width:100%}
-input{width:100%}
-button{background:#2463eb;border:0;cursor:pointer}
-button:disabled{opacity:.5}
-small,.muted{color:#aab8ca}
-.success{color:#77e0a1}
-.warning{color:#ffd27a}
-.danger{color:#ff9292}
-.green{color:#77e0a1}
-.red{color:#ff9292}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:9px}
-.metric{background:#0f1b2b;border-radius:9px;padding:11px;min-width:0}
-.metric strong{display:block;font-size:16px;overflow-wrap:anywhere}
-.resultItem{display:block;width:100%;text-align:right;margin:6px 0;background:#263b55}
-.hidden{display:none}
-.status{padding:10px;border-radius:8px;background:#0f1b2b;margin:10px 0}
-.tableWrap{overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap}
-th,td{padding:8px 6px;border-bottom:1px solid #34445a;text-align:center}
-th{color:#aab8ca}
-canvas{width:100%;height:280px;display:block;background:#0f1b2b;border-radius:9px}
-.pattern{background:#0f1b2b;border-radius:9px;padding:10px;margin:8px 0}
-.pattern strong{display:block}
-label{display:block;margin-top:8px}
-hr{border:0;border-top:1px solid #34445a;margin:14px 0}
-@media(max-width:480px){
- body{padding:8px}
- .card{padding:11px}
- .metric strong{font-size:14px}
- canvas{height:230px}
-}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>Smart Trader AI v4</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 14px;
+      background: #101827;
+      color: #eef3fb;
+      font-family: Tahoma, Arial, sans-serif;
+      line-height: 1.9;
+    }
+    main { max-width: 1050px; margin: auto; }
+    h1 { font-size: 24px; }
+    h2 { font-size: 18px; }
+    h3 { font-size: 15px; }
+    .card {
+      margin: 13px 0;
+      padding: 15px;
+      overflow: hidden;
+      background: #1b293b;
+      border: 1px solid #34445a;
+      border-radius: 14px;
+    }
+    input, button, textarea {
+      max-width: 100%;
+      margin: 4px;
+      padding: 10px;
+      color: white;
+      font: inherit;
+      background: #0f1b2b;
+      border: 1px solid #53657c;
+      border-radius: 8px;
+    }
+    input { width: 100%; }
+    button {
+      background: #2463eb;
+      border: 0;
+      cursor: pointer;
+    }
+    button:disabled { opacity: .5; cursor: wait; }
+    small, .muted { color: #aab8ca; }
+    .success, .green { color: #77e0a1; }
+    .warning { color: #ffd27a; }
+    .danger, .red { color: #ff9292; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 9px;
+    }
+    .metric {
+      min-width: 0;
+      padding: 11px;
+      background: #0f1b2b;
+      border-radius: 9px;
+    }
+    .metric strong {
+      display: block;
+      font-size: 16px;
+      overflow-wrap: anywhere;
+    }
+    .resultItem {
+      display: block;
+      width: 100%;
+      margin: 6px 0;
+      text-align: right;
+      background: #263b55;
+    }
+    .hidden { display: none; }
+    .status {
+      margin: 10px 0;
+      padding: 10px;
+      background: #0f1b2b;
+      border-radius: 8px;
+    }
+    .tableWrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    th, td {
+      padding: 8px 6px;
+      text-align: center;
+      border-bottom: 1px solid #34445a;
+    }
+    th { color: #aab8ca; }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 250px;
+      background: #0f1b2b;
+      border-radius: 9px;
+    }
+    .pattern {
+      margin: 8px 0;
+      padding: 10px;
+      background: #0f1b2b;
+      border-radius: 9px;
+    }
+    .pattern strong { display: block; }
+    label { display: block; margin-top: 8px; }
+    hr { margin: 14px 0; border: 0; border-top: 1px solid #34445a; }
+    @media (max-width: 480px) {
+      body { padding: 8px; }
+      .card { padding: 11px; }
+      .metric strong { font-size: 14px; }
+      canvas { height: 220px; }
+    }
+  </style>
 </head>
-
 <body>
 <main>
+  <h1>Smart Trader AI</h1>
+  <p class="muted">دستیار تحلیل و مدیریت معاملات بورس ایران</p>
 
-<h1>Smart Trader AI</h1>
-<p class="muted">دستیار تحلیل و مدیریت معاملات بورس ایران</p>
+  <section class="card">
+    <h3>وضعیت اتصال</h3>
+    <p class="success">اتصال مستقیم به API عمومی TSETMC</p>
+    <p class="warning">داده‌ها تاریخی هستند؛ قیمت لحظه‌ای و ارسال سفارش فعال نیست.</p>
+    <small>تشخیص پول هوشمند در این نسخه یک مدل غربالگری احتمالی است و باید با آزمون تاریخی ارزیابی شود.</small>
+  </section>
 
-<div class="card">
-<h3>وضعیت اتصال</h3>
-<p class="success">اتصال مستقیم به API عمومی TSETMC</p>
-<p class="warning">اطلاعات تاریخی؛ قیمت لحظه‌ای هنوز فعال نشده است.</p>
-<small>این برنامه به حساب کارگزاری متصل نمی‌شود و سفارش واقعی ارسال نمی‌کند.</small>
-</div>
+  <section class="card">
+    <h2>۱. جست‌وجوی نماد</h2>
+    <input id="symbol" placeholder="نام یا نماد شرکت، مثلاً فولاد">
+    <button id="searchBtn" type="button" onclick="searchSymbol()">جست‌وجو در بورس</button>
+    <div id="searchStatus" class="muted" aria-live="polite"></div>
+    <div id="searchResults"></div>
+  </section>
 
-<div class="card">
-<h2>۱. جست‌وجوی نماد</h2>
-<input id="symbol" placeholder="نام یا نماد شرکت، مثلاً فولاد">
-<button id="searchBtn" onclick="searchSymbol()">جست‌وجو در بورس</button>
-<div id="searchStatus" class="muted"></div>
-<div id="searchResults"></div>
-</div>
+  <div id="stockPanel" class="hidden">
+    <section class="card">
+      <h2>۲. مشخصات نماد</h2>
+      <h2 id="stockName">-</h2>
+      <p id="stockMeta" class="muted"></p>
+      <div id="infoMetrics" class="grid"></div>
+    </section>
 
-<div id="stockPanel" class="hidden">
+    <section class="card">
+      <h2>۳. آخرین اطلاعات معاملاتی معتبر</h2>
+      <div id="priceDate" class="muted"></div>
+      <div id="priceMetrics" class="grid"></div>
+    </section>
 
-<div class="card">
-<h2>۲. مشخصات نماد</h2>
-<h2 id="stockName">-</h2>
-<p id="stockMeta" class="muted"></p>
-<div class="grid" id="infoMetrics"></div>
-</div>
+    <section class="card">
+      <h2>۴. تشخیص احتمالی ورود و خروج پول هوشمند</h2>
+      <p class="muted">خالص ارزش خرید حقیقی نسبت به ارزش معاملات همان سهم سنجیده می‌شود؛ مبلغ خام ورود پول به‌تنهایی معیار تصمیم نیست.</p>
+      <div id="smartSignal" class="status" aria-live="polite">در انتظار دریافت داده‌ها</div>
+      <div id="smartMetrics" class="grid"></div>
+      <div id="smartExplanation" class="muted"></div>
+      <hr>
+      <h3>جزئیات جریان پول در بازه‌های مختلف</h3>
+      <div class="tableWrap">
+        <table>
+          <thead>
+            <tr>
+              <th>بازه</th>
+              <th>خالص ارزش حقیقی</th>
+              <th>ارزش معاملات</th>
+              <th>نسبت جریان پول</th>
+              <th>روزهای مثبت</th>
+            </tr>
+          </thead>
+          <tbody id="flowRows"></tbody>
+        </table>
+      </div>
+      <p class="muted"><small>نسبت جریان پول = مجموع خالص ارزش خرید حقیقی ÷ مجموع ارزش معاملات همان بازه. داده‌ها به ریال دریافت و برای نمایش به تومان تبدیل می‌شوند.</small></p>
+    </section>
 
-<div class="card">
-<h2>۳. آخرین اطلاعات معاملاتی معتبر</h2>
-<div id="priceDate" class="muted"></div>
-<div class="grid" id="priceMetrics"></div>
-</div>
+    <section class="card">
+      <h2>۵. قدرت خریدار و فروشنده حقیقی</h2>
+      <div id="moneyDate" class="muted"></div>
+      <div id="moneyStatus" class="status">در انتظار دریافت داده‌ها</div>
+      <div id="moneyMetrics" class="grid"></div>
+    </section>
 
-<div class="card">
-<h2>۴. جریان پول حقیقی و حقوقی</h2>
-<div id="moneyDate" class="muted"></div>
-<div id="moneyStatus" class="status">در انتظار دریافت داده‌ها</div>
-<div class="grid" id="moneyMetrics"></div>
-<p id="moneyConclusion"></p>
-</div>
+    <section class="card">
+      <h2>۶. حجم معاملات و حجم غیرعادی</h2>
+      <div id="volumeMetrics" class="grid"></div>
+      <canvas id="volumeChart" aria-label="نمودار حجم معاملات"></canvas>
+      <p class="muted">میانگین حجم مرجع از جلسات قبل محاسبه می‌شود و حجم همان روز در میانگین خودش وارد نمی‌شود.</p>
+    </section>
 
-<div class="card">
-<h2>۵. نمودار روزانه قیمت</h2>
-<canvas id="priceChart"></canvas>
-<p class="muted">
-خط سفید: قیمت پایانی |
-خط آبی: میانگین ۲۰ روزه |
-خط زرد: میانگین ۵۰ روزه
-</p>
-</div>
+    <section class="card">
+      <h2>۷. نمودار روزانه قیمت</h2>
+      <canvas id="priceChart" aria-label="نمودار روزانه قیمت"></canvas>
+      <p class="muted">خط سفید: قیمت پایانی | خط آبی: میانگین ۲۰ روزه | خط زرد: میانگین ۵۰ روزه</p>
+    </section>
 
-<div class="card">
-<h2>۶. شاخص‌های تکنیکال</h2>
-<div class="grid" id="technicalMetrics"></div>
-<div id="technicalSummary" class="status"></div>
-</div>
+    <section class="card">
+      <h2>۸. شاخص‌های تکنیکال</h2>
+      <div id="technicalMetrics" class="grid"></div>
+      <div id="technicalSummary" class="status"></div>
+    </section>
 
-<div class="card">
-<h2>۷. بررسی الگوهای کلاسیک نمودار</h2>
-<p class="muted">شناسایی اولیه و الگوریتمی روی تاریخچه موجود؛ نتیجه قطعی نیست و باید با بررسی چارت تأیید شود.</p>
-<div id="patternStatus" class="status">در انتظار تحلیل</div>
-<div id="patternResults"></div>
-</div>
+    <section class="card">
+      <h2>۹. بررسی الگوهای کلاسیک نمودار</h2>
+      <p class="muted">شناسایی اولیه الگوریتمی است؛ نتیجه باید با چارت، خط گردن، شکست و حجم تأیید شود.</p>
+      <div id="patternStatus" class="status">در انتظار تحلیل</div>
+      <div id="patternResults"></div>
+    </section>
 
-<div class="card">
-<h2>۸. تاریخچه قیمت و حجم معاملات</h2>
-<div id="historySummary" class="muted"></div>
-<div class="tableWrap">
-<table>
-<thead>
-<tr>
-<th>تاریخ</th>
-<th>پایانی</th>
-<th>آخرین</th>
-<th>کمترین</th>
-<th>بیشترین</th>
-<th>حجم</th>
-<th>ارزش (تومان)</th>
-</tr>
-</thead>
-<tbody id="historyRows"></tbody>
-</table>
-</div>
-</div>
+    <section class="card">
+      <h2>۱۰. تاریخچه قیمت و حجم معاملات</h2>
+      <div id="historySummary" class="muted"></div>
+      <div class="tableWrap">
+        <table>
+          <thead>
+            <tr>
+              <th>تاریخ</th><th>پایانی</th><th>آخرین</th><th>کمترین</th>
+              <th>بیشترین</th><th>حجم</th><th>ارزش (تومان)</th>
+            </tr>
+          </thead>
+          <tbody id="historyRows"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
 
-</div>
+  <section class="card">
+    <h2>۱۱. دیده‌بان نمادها</h2>
+    <input id="watchInput" placeholder="نماد را وارد کنید">
+    <button type="button" onclick="addWatch()">افزودن به دیده‌بان</button>
+    <div id="watchList"></div>
+  </section>
 
-<div class="card">
-<h2>۹. دیده‌بان نمادها</h2>
-<input id="watchInput" placeholder="نماد را وارد کنید">
-<button onclick="addWatch()">افزودن به دیده‌بان</button>
-<div id="watchList"></div>
-</div>
+  <section class="card">
+    <h2>۱۲. محاسبه حجم معامله و ریسک</h2>
+    <label for="capital">سرمایه (تومان)</label>
+    <input id="capital" type="number" value="100000000">
+    <label for="risk">درصد ریسک</label>
+    <input id="risk" type="number" value="1" step=".1">
+    <label for="entry">قیمت ورود</label>
+    <input id="entry" type="number" value="1000">
+    <label for="stop">حد ضرر</label>
+    <input id="stop" type="number" value="950">
+    <button type="button" onclick="calc()">محاسبه</button>
+    <p id="calcResult">اطلاعات را وارد کنید.</p>
+  </section>
 
-<div class="card">
-<h2>۱۰. محاسبه حجم معامله و ریسک</h2>
-<label>سرمایه (تومان)</label>
-<input id="capital" type="number" value="100000000">
-<label>درصد ریسک</label>
-<input id="risk" type="number" value="1" step=".1">
-<label>قیمت ورود</label>
-<input id="entry" type="number" value="1000">
-<label>حد ضرر</label>
-<input id="stop" type="number" value="950">
-<button onclick="calc()">محاسبه</button>
-<p id="calcResult">اطلاعات را وارد کنید.</p>
-</div>
+  <section class="card">
+    <h2>۱۳. یادداشت معاملات</h2>
+    <textarea id="notes" rows="4" style="width:100%;background:#0f1b2b;color:white;padding:10px" placeholder="یادداشت خود را بنویسید"></textarea>
+    <button type="button" onclick="saveNotes()">ذخیره یادداشت</button>
+    <small id="saved"></small>
+  </section>
 
-<div class="card">
-<h2>۱۱. یادداشت معاملات</h2>
-<textarea id="notes" rows="4" style="width:100%;background:#0f1b2b;color:white;padding:10px" placeholder="یادداشت خود را بنویسید"></textarea>
-<button onclick="saveNotes()">ذخیره یادداشت</button>
-<small id="saved"></small>
-</div>
-
-<p class="muted"><small>Smart Trader AI v3 | منبع داده: TSETMC | حالت فقط خواندن</small></p>
-
+  <p class="muted"><small>Smart Trader AI v4.1 | منبع: API عمومی TSETMC | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
-const API="https://cdn.tsetmc.com/api";
-const $=id=>document.getElementById(id);
+'use strict';
 
-let watch=JSON.parse(localStorage.getItem("sta_symbols")||"[]");
-let currentHistory=[];
+const API_BASE = 'https://cdn.tsetmc.com/api';
+const CLIENT_HISTORY_DAYS = 10;
+const $ = (id) => document.getElementById(id);
 
-function num(v){
- const n=Number(v);
- return Number.isFinite(n)?n:0;
+let watchList = loadWatchList();
+let currentHistory = [];
+let currentIndicators = null;
+let currentSelectedCode = '';
+
+function loadWatchList() {
+  try {
+    const value = JSON.parse(localStorage.getItem('sta_symbols') || '[]');
+    return Array.isArray(value) ? value.filter((x) => typeof x === 'string') : [];
+  } catch (_) {
+    return [];
+  }
 }
 
-function fa(v){
- return num(v).toLocaleString("fa-IR");
+function number(value) {
+  const result = Number(value);
+  return Number.isFinite(result) ? result : 0;
 }
 
-function dateText(v){
- const s=String(v||"");
- if(s.length!==8)return s;
-
- const gY=Number(s.slice(0,4));
- const gM=Number(s.slice(4,6));
- const gD=Number(s.slice(6,8));
-
- const a=[0,31,59,90,120,151,181,212,243,273,304,334];
- let jy=(gY<=1600)?0:979;
- let gy=(gY<=1600)?gY-621:gY-1600;
- let gy2=gM>2?gy+1:gy;
-
- let days=365*gy+
- Math.floor((gy2+3)/4)-
- Math.floor((gy2+99)/100)+
- Math.floor((gy2+399)/400)-80+gD+a[gM-1];
-
- jy+=33*Math.floor(days/12053);
- days%=12053;
- jy+=4*Math.floor(days/1461);
- days%=1461;
-
- if(days>365){
-  jy+=Math.floor((days-1)/365);
-  days=(days-1)%365;
- }
-
- const jm=days<186?1+Math.floor(days/31):
- 7+Math.floor((days-186)/30);
-
- const jd=days<186?1+(days%31):
- 1+((days-186)%30);
-
- return jy+"/"+String(jm).padStart(2,"0")+"/"+String(jd).padStart(2,"0");
+function fa(value, digits = 2) {
+  return number(value).toLocaleString('fa-IR', { maximumFractionDigits: digits });
 }
 
-function toman(v){
- return fa(Math.round(num(v)/10));
+function toman(value) {
+  return fa(Math.round(number(value) / 10), 0);
 }
 
-async function api(path){
- const r=await fetch(API+path,{cache:"no-store"});
- if(!r.ok)throw new Error("HTTP "+r.status);
- return await r.json();
+function average(values) {
+  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
 }
 
-function metric(title,value,unit=""){
- const box=document.createElement("div");
- box.className="metric";
-
- const small=document.createElement("small");
- small.textContent=title;
-
- const strong=document.createElement("strong");
- strong.textContent=value+(unit?" "+unit:"");
-
- box.append(small,strong);
- return box;
+function clamp(value, minimum = 0, maximum = 100) {
+  return Math.max(minimum, Math.min(maximum, value));
 }
 
-async function searchSymbol(){
- const q=$("symbol").value.trim();
- if(!q)return;
+function dateText(value) {
+  const text = String(value || '');
+  if (!/^\d{8}$/.test(text)) return text;
 
- $("searchBtn").disabled=true;
- $("searchStatus").textContent="در حال جست‌وجو...";
- $("searchResults").replaceChildren();
+  const gy = Number(text.slice(0, 4));
+  const gm = Number(text.slice(4, 6));
+  const gd = Number(text.slice(6, 8));
+  const monthDays = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
 
- try{
-  const d=await api("/Instrument/GetInstrumentSearch/"+encodeURIComponent(q));
-  const items=d.instrumentSearch||[];
+  let jy = gy <= 1600 ? 0 : 979;
+  const year = gy <= 1600 ? gy - 621 : gy - 1600;
+  const adjustedYear = gm > 2 ? year + 1 : year;
+  let days = 365 * year
+    + Math.floor((adjustedYear + 3) / 4)
+    - Math.floor((adjustedYear + 99) / 100)
+    + Math.floor((adjustedYear + 399) / 400)
+    - 80 + gd + monthDays[gm - 1];
 
-  items.sort((a,b)=>{
-   return (a.lVal18AFC===q?0:1)-(b.lVal18AFC===q?0:1);
+  jy += 33 * Math.floor(days / 12053);
+  days %= 12053;
+  jy += 4 * Math.floor(days / 1461);
+  days %= 1461;
+  if (days > 365) {
+    jy += Math.floor((days - 1) / 365);
+    days = (days - 1) % 365;
+  }
+
+  const jm = days < 186 ? 1 + Math.floor(days / 31) : 7 + Math.floor((days - 186) / 30);
+  const jd = days < 186 ? 1 + (days % 31) : 1 + ((days - 186) % 30);
+  return `${jy}/${String(jm).padStart(2, '0')}/${String(jd).padStart(2, '0')}`;
+}
+
+async function api(path, timeoutMs = 18000) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${API_BASE}${path}`, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal
+    });
+    if (!response.ok) throw new Error(`پاسخ سرور: HTTP ${response.status}`);
+    return await response.json();
+  } catch (error) {
+    if (error.name === 'AbortError') throw new Error('مهلت دریافت پاسخ از TSETMC تمام شد.');
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function metric(title, value, unit = '') {
+  const box = document.createElement('div');
+  box.className = 'metric';
+  const caption = document.createElement('small');
+  caption.textContent = title;
+  const result = document.createElement('strong');
+  result.textContent = `${value}${unit ? ` ${unit}` : ''}`;
+  box.append(caption, result);
+  return box;
+}
+
+function setStatus(id, text, type = '') {
+  const element = $(id);
+  element.textContent = text;
+  element.className = type ? `status ${type}` : 'status';
+}
+
+function sleep(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function searchSymbol() {
+  const query = $('symbol').value.trim();
+  if (!query) return;
+
+  $('searchBtn').disabled = true;
+  $('searchStatus').textContent = 'در حال جست‌وجو...';
+  $('searchResults').replaceChildren();
+
+  try {
+    const response = await api(`/Instrument/GetInstrumentSearch/${encodeURIComponent(query)}`);
+    const items = Array.isArray(response.instrumentSearch) ? response.instrumentSearch : [];
+    items.sort((a, b) => (a.lVal18AFC === query ? 0 : 1) - (b.lVal18AFC === query ? 0 : 1));
+
+    if (!items.length) {
+      $('searchStatus').textContent = 'نمادی پیدا نشد.';
+      return;
+    }
+
+    $('searchStatus').textContent = `تعداد نتایج: ${fa(items.length, 0)} — نماد موردنظر را انتخاب کنید.`;
+    items.slice(0, 30).forEach((item) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'resultItem';
+      button.textContent = `${item.lVal18AFC || ''} | ${item.lVal30 || ''} | ${item.flowTitle || ''}`;
+      button.addEventListener('click', () => loadStock(item));
+      $('searchResults').appendChild(button);
+    });
+  } catch (error) {
+    $('searchStatus').textContent = `خطا در جست‌وجو: ${error.message}`;
+  } finally {
+    $('searchBtn').disabled = false;
+  }
+}
+
+function clearStockPanels() {
+  const ids = [
+    'infoMetrics', 'priceMetrics', 'smartMetrics', 'flowRows', 'moneyMetrics',
+    'volumeMetrics', 'technicalMetrics', 'historyRows', 'patternResults'
+  ];
+  ids.forEach((id) => $(id).replaceChildren());
+  $('smartExplanation').textContent = '';
+  setStatus('smartSignal', 'در حال دریافت اطلاعات...');
+  setStatus('moneyStatus', 'در حال دریافت اطلاعات...');
+  setStatus('technicalSummary', 'در حال محاسبه...');
+  setStatus('patternStatus', 'در حال بررسی الگوها...');
+}
+
+function normalizeClientRows(rawRows, instrumentCode) {
+  const rows = Array.isArray(rawRows) ? rawRows : (rawRows && typeof rawRows === 'object' ? [rawRows] : []);
+  const result = new Map();
+
+  rows.forEach((row) => {
+    if (!row || typeof row !== 'object') return;
+    const date = String(row.recDate || row.dEven || '');
+    if (!/^\d{8}$/.test(date)) return;
+    if (row.insCode && String(row.insCode) !== String(instrumentCode)) return;
+    const requiredFields = ['buy_I_Volume', 'sell_I_Volume', 'buy_I_Value', 'sell_I_Value', 'buy_I_Count', 'sell_I_Count'];
+    if (!requiredFields.every((field) => row[field] !== undefined && row[field] !== null)) return;
+    result.set(date, row);
   });
 
-  if(!items.length){
-   $("searchStatus").textContent="نمادی پیدا نشد.";
-   return;
+  return result;
+}
+
+async function getClientHistory(instrumentCode, priceRows) {
+  let historyMap = new Map();
+  let fullHistoryError = null;
+
+  // مسیر اصلی: دریافت یکجای تاریخچه حقیقی/حقوقی نماد.
+  try {
+    const response = await api(`/ClientType/GetClientTypeHistory/${instrumentCode}`);
+    const raw = response.clientType;
+    if (!Array.isArray(raw) && (!raw || typeof raw !== 'object')) {
+      throw new Error('ساختار پاسخ تاریخچه حقیقی/حقوقی قابل شناسایی نیست.');
+    }
+    historyMap = normalizeClientRows(raw, instrumentCode);
+  } catch (error) {
+    fullHistoryError = error;
   }
 
-  $("searchStatus").textContent=
-   "تعداد نتایج: "+fa(items.length)+" — نماد موردنظر را انتخاب کنید.";
+  // مسیر جایگزین: فقط تاریخ‌های معاملاتی اخیرِ مفقود را جداگانه می‌گیریم.
+  const latestSessions = priceRows.slice(-CLIENT_HISTORY_DAYS);
+  const missingSessions = latestSessions.filter((price) => !historyMap.has(String(price.dEven)));
 
-  items.slice(0,30).forEach(item=>{
-   const b=document.createElement("button");
-   b.className="resultItem";
-   b.textContent=(item.lVal18AFC||"")+" | "+
-    (item.lVal30||"")+" | "+(item.flowTitle||"");
+  for (let index = 0; index < missingSessions.length; index += 2) {
+    const batch = missingSessions.slice(index, index + 2);
+    const results = await Promise.allSettled(batch.map(async (price) => {
+      const date = String(price.dEven);
+      const response = await api(`/ClientType/GetClientTypeHistory/${instrumentCode}/${date}`);
+      const row = response.clientType;
+      if (!row || typeof row !== 'object') throw new Error(`پاسخ تاریخ ${date} خالی است.`);
+      const returnedDate = String(row.recDate || row.dEven || '');
+      if (returnedDate !== date) throw new Error(`تاریخ پاسخ با درخواست ${date} تطبیق ندارد.`);
+      if (row.insCode && String(row.insCode) !== String(instrumentCode)) {
+        throw new Error(`کد نماد پاسخ در تاریخ ${date} مطابقت ندارد.`);
+      }
+      return row;
+    }));
 
-   b.onclick=()=>loadStock(item);
-   $("searchResults").appendChild(b);
+    results.forEach((result) => {
+      if (result.status === 'fulfilled') {
+        const date = String(result.value.recDate || result.value.dEven);
+        historyMap.set(date, result.value);
+      }
+    });
+
+    if (index + 2 < missingSessions.length) await sleep(350);
+  }
+
+  if (!historyMap.size && fullHistoryError) {
+    throw new Error(`تاریخچه حقیقی/حقوقی دریافت نشد: ${fullHistoryError.message}`);
+  }
+
+  return historyMap;
+}
+
+function buildJoinedRows(priceRows, clientMap) {
+  return priceRows.map((price) => {
+    const date = String(price.dEven);
+    const client = clientMap.get(date);
+    if (!client) return null;
+
+    const turnover = number(price.qTotCap);
+    const volume = number(price.qTotTran5J);
+    if (turnover <= 0 || volume <= 0) return null;
+
+    const buyRealVolume = number(client.buy_I_Volume);
+    const sellRealVolume = number(client.sell_I_Volume);
+    const buyRealValue = number(client.buy_I_Value);
+    const sellRealValue = number(client.sell_I_Value);
+
+    return {
+      date,
+      price,
+      client,
+      turnover,
+      volume,
+      netValue: buyRealValue - sellRealValue,
+      netVolume: buyRealVolume - sellRealVolume,
+      flowPct: ((buyRealValue - sellRealValue) / turnover) * 100,
+      netVolumePct: ((buyRealVolume - sellRealVolume) / volume) * 100,
+      buyCount: number(client.buy_I_Count),
+      sellCount: number(client.sell_I_Count)
+    };
+  }).filter(Boolean);
+}
+
+function exactWindowStats(priceRows, clientMap, sessionCount) {
+  const sessions = priceRows.slice(-sessionCount);
+  if (sessions.length !== sessionCount) {
+    return { ready: false, reason: `تاریخچه قیمت کمتر از ${sessionCount} جلسه است.` };
+  }
+
+  const rows = sessions.map((price) => clientMap.get(String(price.dEven)));
+  const missingCount = rows.filter((row) => !row).length;
+  if (missingCount > 0) {
+    return { ready: false, reason: `${fa(missingCount, 0)} روز از ${sessionCount} روز، داده حقیقی/حقوقی ندارد.` };
+  }
+
+  const joined = sessions.map((price, index) => {
+    const client = rows[index];
+    return {
+      price,
+      client,
+      netValue: number(client.buy_I_Value) - number(client.sell_I_Value),
+      netVolume: number(client.buy_I_Volume) - number(client.sell_I_Volume),
+      turnover: number(price.qTotCap),
+      volume: number(price.qTotTran5J)
+    };
   });
 
- }catch(e){
-  $("searchStatus").textContent="خطا در جست‌وجو: "+e.message;
- }finally{
-  $("searchBtn").disabled=false;
- }
-}
+  const totalNetValue = joined.reduce((sum, row) => sum + row.netValue, 0);
+  const totalTurnover = joined.reduce((sum, row) => sum + row.turnover, 0);
+  const totalNetVolume = joined.reduce((sum, row) => sum + row.netVolume, 0);
+  const totalVolume = joined.reduce((sum, row) => sum + row.volume, 0);
+  const positiveDays = joined.filter((row) => row.netValue > 0).length;
+  const negativeDays = joined.filter((row) => row.netValue < 0).length;
 
-async function loadStock(item){
- const code=String(item.insCode||"");
-
- if(!/^\d{8,20}$/.test(code)){
-  alert("کد نماد معتبر نیست.");
-  return;
- }
-
- $("stockPanel").classList.remove("hidden");
- $("stockPanel").scrollIntoView({behavior:"smooth"});
-
- $("stockName").textContent=item.lVal18AFC||item.lVal30||"نماد";
- $("stockMeta").textContent="در حال دریافت اطلاعات...";
- [
-  "infoMetrics","priceMetrics","moneyMetrics",
-  "technicalMetrics","historyRows","patternResults"
- ].forEach(id=>$(id).replaceChildren());
-
- $("moneyStatus").textContent="در حال دریافت اطلاعات...";
- $("technicalSummary").textContent="در حال محاسبه...";
- $("patternStatus").textContent="در حال بررسی الگوها...";
-
- try{
-  // مشخصات نماد
-  const infoD=await api("/Instrument/GetInstrumentInfo/"+code);
-  const info=infoD.instrumentInfo;
-
-  if(!info||String(info.insCode)!==code){
-   throw new Error("هویت نماد تأیید نشد.");
+  if (joined.some((row) => row.turnover <= 0 || row.volume <= 0)) {
+    return { ready: false, reason: 'یکی از جلسات دارای ارزش یا حجم معاملاتی نامعتبر است.' };
   }
 
-  $("stockName").textContent=info.lVal18AFC||item.lVal18AFC;
-  $("stockMeta").textContent=
-   (info.lVal30||"")+" | صنعت: "+
-   (info.sector?.lSecVal||"نامشخص")+" | "+(info.flowTitle||"");
-
-  $("infoMetrics").append(
-   metric("EPS برآوردی",info.eps?.estimatedEPS||"نامشخص"),
-   metric("P/E صنعت",info.eps?.sectorPE??"نامشخص"),
-   metric("کمترین قیمت سال",fa(info.minYear),"ریال"),
-   metric("بیشترین قیمت سال",fa(info.maxYear),"ریال")
-  );
-
-  // دریافت 365 رکورد
-  const historyD=await api(
-   "/ClosingPrice/GetClosingPriceDailyList/"+code+"/365"
-  );
-
-  const raw=historyD.closingPriceDaily||[];
-
-  const data=raw.filter(x=>
-   String(x.insCode)===code&&
-   num(x.qTotTran5J)>0&&
-   num(x.zTotTran)>0&&
-   num(x.pClosing)>0
-  ).sort((a,b)=>num(a.dEven)-num(b.dEven));
-
-  if(data.length<20){
-   throw new Error("تعداد روزهای معاملاتی معتبر برای تحلیل کافی نیست.");
-  }
-
-  currentHistory=data;
-
-  const latest=data[data.length-1];
-
-  $("priceDate").textContent=
-   "آخرین روز معاملاتی: "+dateText(latest.dEven);
-
-  $("priceMetrics").append(
-   metric("قیمت پایانی",fa(latest.pClosing),"ریال"),
-   metric("آخرین قیمت",fa(latest.pDrCotVal),"ریال"),
-   metric("کمترین قیمت روز",fa(latest.priceMin),"ریال"),
-   metric("بیشترین قیمت روز",fa(latest.priceMax),"ریال"),
-   metric("حجم معاملات",fa(latest.qTotTran5J),"سهم"),
-   metric("ارزش معاملات",toman(latest.qTotCap),"تومان")
-  );
-
-  $("historySummary").textContent=
-   "رکورد خام دریافتی: "+fa(raw.length)+
-   " | روزهای دارای معامله: "+fa(data.length)+
-   " | از "+dateText(data[0].dEven)+
-   " تا "+dateText(latest.dEven);
-
-  // تاریخچه جدول
-  data.slice().reverse().slice(0,40).forEach(x=>{
-   const tr=document.createElement("tr");
-   [
-    dateText(x.dEven),
-    fa(x.pClosing),
-    fa(x.pDrCotVal),
-    fa(x.priceMin),
-    fa(x.priceMax),
-    fa(x.qTotTran5J),
-    toman(x.qTotCap)
-   ].forEach(v=>{
-    const td=document.createElement("td");
-    td.textContent=v;
-    tr.appendChild(td);
-   });
-   $("historyRows").appendChild(tr);
-  });
-
-  // اندیکاتورها
-  const tech=calculateIndicators(data);
-  showTechnical(tech,data);
-
-  // نمودار
-  drawChart(data,tech);
-  detectPatterns(data);
-
-  // اطلاعات حقیقی حقوقی آخرین روز دارای معامله
-  $("moneyDate").textContent=
-   "تاریخ اطلاعات: "+dateText(latest.dEven);
-
-  try{
-   const md=await api(
-    "/ClientType/GetClientTypeHistory/"+code+"/"+latest.dEven
-   );
-
-   const c=md.clientType;
-
-   if(!c||String(c.insCode)!==code){
-    throw new Error("هویت پاسخ تأیید نشد.");
-   }
-
-   renderMoney(c,latest);
-
-  }catch(e){
-   $("moneyStatus").textContent=
-    "اطلاعات حقیقی و حقوقی دریافت نشد: "+e.message;
-  }
-
- }catch(e){
-  $("stockMeta").textContent="خطا: "+e.message;
-  $("patternStatus").textContent="تحلیل کامل انجام نشد.";
-  $("moneyStatus").textContent="دریافت اطلاعات کامل نشد.";
- }
-}
-
-function renderMoney(c,latest){
- const buyI=num(c.buy_I_Volume);
- const sellI=num(c.sell_I_Volume);
- const buyN=num(c.buy_N_Volume);
- const sellN=num(c.sell_N_Volume);
-
- const net=buyI-sellI;
- const netValue=num(c.buy_I_Value)-num(c.sell_I_Value);
-
- const buyCount=num(c.buy_I_Count);
- const sellCount=num(c.sell_I_Count);
-
- const avgBuy=buyCount?buyI/buyCount:0;
- const avgSell=sellCount?sellI/sellCount:0;
- const power=avgSell?avgBuy/avgSell:0;
-
- const total=buyI+buyN;
- const matched=Math.abs(total-num(latest.qTotTran5J))<1;
-
- $("moneyStatus").textContent=
-  "داده دریافت شد | تطبیق مجموع خرید با حجم معاملات: "+
-  (matched?"سازگار":"نیازمند بررسی");
-
- $("moneyMetrics").append(
-  metric("خالص خرید حقیقی",fa(net),"سهم"),
-  metric("خالص ارزش خرید حقیقی",toman(netValue),"تومان"),
-  metric("میانگین خرید هر کد حقیقی",fa(avgBuy),"سهم"),
-  metric("میانگین فروش هر کد حقیقی",fa(avgSell),"سهم"),
-  metric("قدرت خریدار به فروشنده",power?power.toFixed(2):"نامشخص"),
-  metric("تعداد خریداران حقیقی",fa(buyCount),"کد"),
-  metric("تعداد فروشندگان حقیقی",fa(sellCount),"کد"),
-  metric("خالص حجم حقوقی",fa(buyN-sellN),"سهم")
- );
-
- $("moneyConclusion").textContent=
-  net>0?"خالص خرید حقیقی مثبت است.":
-  net<0?"خالص فروش حقیقی و انتقال مالکیت به حقوقی ثبت شده است.":
-  "خالص خرید و فروش حقیقی برابر است.";
-
- $("moneyConclusion").className=net>0?"green":net<0?"red":"muted";
-}
-
-// میانگین متحرک ساده
-function sma(values,period){
- return values.map((v,i)=>{
-  if(i<period-1)return null;
-  let sum=0;
-  for(let j=i-period+1;j<=i;j++)sum+=values[j];
-  return sum/period;
- });
-}
-
-// میانگین متحرک نمایی
-function ema(values,period){
- const out=Array(values.length).fill(null);
- if(values.length<period)return out;
-
- let sum=0;
- for(let i=0;i<period;i++)sum+=values[i];
-
- let prev=sum/period;
- out[period-1]=prev;
- const alpha=2/(period+1);
-
- for(let i=period;i<values.length;i++){
-  prev=values[i]*alpha+prev*(1-alpha);
-  out[i]=prev;
- }
- return out;
-}
-
-function calculateIndicators(data){
- const close=data.map(x=>num(x.pClosing));
- const volumes=data.map(x=>num(x.qTotTran5J));
-
- const ma20=sma(close,20);
- const ma50=sma(close,50);
- const ma200=sma(close,200);
- const vol20=sma(volumes,20);
-
- // RSI ساده 14 دوره
- let gain=0,loss=0;
- for(let i=Math.max(1,close.length-14);i<close.length;i++){
-  const diff=close[i]-close[i-1];
-  if(diff>0)gain+=diff;
-  else loss-=diff;
- }
-
- const period=Math.min(14,close.length-1);
- const ag=gain/period;
- const al=loss/period;
- const rsi=al===0?100:100-(100/(1+ag/al));
-
- // MACD
- const e12=ema(close,12);
- const e26=ema(close,26);
- const macd=[];
- const macdValues=[];
- const macdIndexes=[];
-
- for(let i=0;i<close.length;i++){
-  if(e12[i]!==null&&e26[i]!==null){
-   const v=e12[i]-e26[i];
-   macd[i]=v;
-   macdValues.push(v);
-   macdIndexes.push(i);
-  }else macd[i]=null;
- }
-
- const sigValues=ema(macdValues,9);
- const signal=Array(close.length).fill(null);
-
- macdIndexes.forEach((idx,j)=>{
-  signal[idx]=sigValues[j];
- });
-
- const last=close.length-1;
-
- return {
-  close:close[last],
-  ma20:ma20[last],
-  ma50:ma50[last],
-  ma200:ma200[last],
-  rsi:rsi,
-  macd:macd[last],
-  signal:signal[last],
-  vol20:vol20[last],
-  ma20Series:ma20,
-  ma50Series:ma50,
-  macdSeries:macd,
-  signalSeries:signal
- };
-}
-
-function showTechnical(t,data){
- $("technicalMetrics").append(
-  metric("میانگین ۲۰ روزه",t.ma20?fa(Math.round(t.ma20)):"نامشخص","ریال"),
-  metric("میانگین ۵۰ روزه",t.ma50?fa(Math.round(t.ma50)):"نامشخص","ریال"),
-  metric("میانگین ۲۰۰ روزه",t.ma200?fa(Math.round(t.ma200)):"داده کافی نیست","ریال"),
-  metric("RSI 14",t.rsi.toFixed(2)),
-  metric("MACD",t.macd===null?"نامشخص":t.macd.toFixed(2)),
-  metric("خط سیگنال MACD",t.signal===null?"نامشخص":t.signal.toFixed(2)),
-  metric("میانگین حجم ۲۰ روزه",t.vol20?fa(Math.round(t.vol20)):"نامشخص","سهم")
- );
-
- const comments=[];
-
- comments.push(t.ma20&&t.close>t.ma20?
-  "قیمت بالاتر از میانگین ۲۰ روزه است.":
-  "قیمت پایین‌تر از میانگین ۲۰ روزه است.");
-
- if(t.ma50)comments.push(t.close>t.ma50?
-  "قیمت بالاتر از میانگین ۵۰ روزه است.":
-  "قیمت پایین‌تر از میانگین ۵۰ روزه است.");
-
- if(t.ma200)comments.push(t.close>t.ma200?
-  "قیمت بالاتر از میانگین ۲۰۰ روزه است.":
-  "قیمت پایین‌تر از میانگین ۲۰۰ روزه است.");
-
- comments.push(t.rsi>=70?"RSI در محدوده اشباع خرید است.":
-  t.rsi<=30?"RSI در محدوده اشباع فروش است.":
-  "RSI در محدوده میانی است.");
-
- if(t.macd!==null&&t.signal!==null){
-  comments.push(t.macd>t.signal?
-   "MACD بالاتر از خط سیگنال است.":
-   "MACD پایین‌تر از خط سیگنال است.");
- }
-
- $("technicalSummary").textContent=comments.join(" ");
-}
-
-// رسم نمودار قیمت و میانگین‌ها
-function drawChart(data,t){
- const canvas=$("priceChart");
- const rect=canvas.getBoundingClientRect();
- const ratio=window.devicePixelRatio||1;
- const width=Math.max(300,rect.width);
- const height=Math.max(200,rect.height);
-
- canvas.width=width*ratio;
- canvas.height=height*ratio;
-
- const ctx=canvas.getContext("2d");
- ctx.scale(ratio,ratio);
-
- const left=45,right=12,top=15,bottom=30;
- const plotW=width-left-right;
- const plotH=height-top-bottom;
-
- const values=data.map(x=>num(x.pClosing));
- const max=Math.max(...values);
- const min=Math.min(...values);
- const range=max-min||1;
-
- const x=i=>left+i/(values.length-1)*plotW;
- const y=v=>top+(max-v)/range*plotH;
-
- ctx.fillStyle="#0f1b2b";
- ctx.fillRect(0,0,width,height);
-
- ctx.font="10px Tahoma";
- ctx.strokeStyle="#34445a";
- ctx.fillStyle="#aab8ca";
- ctx.lineWidth=1;
-
- for(let i=0;i<=4;i++){
-  const yy=top+i*plotH/4;
-  ctx.beginPath();
-  ctx.moveTo(left,yy);
-  ctx.lineTo(width-right,yy);
-  ctx.stroke();
-  const price=max-i*range/4;
-  ctx.fillText(Math.round(price),3,yy+3);
- }
-
- // قیمت پایانی
- ctx.beginPath();
- ctx.strokeStyle="#f0f4fa";
- ctx.lineWidth=1.7;
- values.forEach((v,i)=>{
-  if(i===0)ctx.moveTo(x(i),y(v));
-  else ctx.lineTo(x(i),y(v));
- });
- ctx.stroke();
-
- // MA20
- function drawLine(series,color){
-  ctx.beginPath();
-  ctx.strokeStyle=color;
-  ctx.lineWidth=1.5;
-  let started=false;
-
-  series.forEach((v,i)=>{
-   if(v===null||v===undefined)return;
-   if(!started){
-    ctx.moveTo(x(i),y(v));
-    started=true;
-   }else ctx.lineTo(x(i),y(v));
-  });
-  ctx.stroke();
- }
-
- drawLine(t.ma20Series,"#46a6ff");
- drawLine(t.ma50Series,"#f3c653");
-
- ctx.fillStyle="#aab8ca";
- ctx.fillText(dateText(data[0].dEven),left,height-8);
- ctx.fillText(dateText(data[data.length-1].dEven),width-100,height-8);
-}
-
-// نقاط بازگشتی
-function pivots(data,key,type,r=2){
- const out=[];
- for(let i=r;i<data.length-r;i++){
-  const v=num(data[i][key]);
-  let ok=true;
-
-  for(let j=i-r;j<=i+r;j++){
-   if(j===i)continue;
-   const other=num(data[j][key]);
-   if(type==="high"&&other>v)ok=false;
-   if(type==="low"&&other<v)ok=false;
-  }
-  if(ok)out.push({i,v});
- }
- return out;
-}
-
-function regression(points){
- if(points.length<2)return null;
- const n=points.length;
- const mx=points.reduce((a,p)=>a+p.i,0)/n;
- const my=points.reduce((a,p)=>a+p.v,0)/n;
- let a=0,b=0;
-
- points.forEach(p=>{
-  a+=(p.i-mx)*(p.v-my);
-  b+=(p.i-mx)**2;
- });
-
- const slope=b?a/b:0;
- return {slope,intercept:my-slope*mx};
-}
-
-function lineAt(line,i){
- return line.slope*i+line.intercept;
-}
-
-function detectPatterns(data){
- const out=[];
- const n=data.length;
- const recent=data.slice(-100);
- const offset=n-recent.length;
-
- const highs=pivots(recent,"priceMax","high").map(p=>({...p,i:p.i+offset}));
- const lows=pivots(recent,"priceMin","low").map(p=>({...p,i:p.i+offset}));
-
- // سر و شانه
- let hs=false,ihs=false;
-
- for(let i=Math.max(0,highs.length-5);i<highs.length-2;i++){
-  const a=highs[i],b=highs[i+1],c=highs[i+2];
-  const shoulders=Math.abs(a.v-c.v)/Math.max(a.v,c.v);
-  if(b.v>a.v*1.02&&b.v>c.v*1.02&&shoulders<0.07){
-   hs=true;
-  }
- }
-
- for(let i=Math.max(0,lows.length-5);i<lows.length-2;i++){
-  const a=lows[i],b=lows[i+1],c=lows[i+2];
-  const shoulders=Math.abs(a.v-c.v)/Math.max(a.v,c.v);
-  if(b.v<a.v*0.98&&b.v<c.v*0.98&&shoulders<0.07){
-   ihs=true;
-  }
- }
-
- if(hs)out.push(["سر و شانه احتمالی","سه قله با قله میانی بالاتر و دو شانه تقریباً هم‌سطح دیده شده‌اند."]);
- if(ihs)out.push(["سر و شانه معکوس احتمالی","سه کف با کف میانی پایین‌تر و دو شانه تقریباً هم‌سطح دیده شده‌اند."]);
-
- // سقف و کف دوقلو / سه‌قلو
- let doubleTop=false,doubleBottom=false;
- let tripleTop=false,tripleBottom=false;
-
- const recentHigh=highs.slice(-7);
- const recentLow=lows.slice(-7);
-
- for(let i=0;i<recentHigh.length-1;i++){
-  for(let j=i+1;j<recentHigh.length;j++){
-   const a=recentHigh[i],b=recentHigh[j];
-   const diff=Math.abs(a.v-b.v)/Math.max(a.v,b.v);
-   const middle=data.slice(a.i+1,b.i);
-   const valley=middle.length?Math.min(...middle.map(x=>num(x.priceMin))):Math.min(a.v,b.v);
-   if(b.i-a.i>=5&&b.i-a.i<=40&&diff<0.025&&valley<Math.min(a.v,b.v)*0.96){
-    doubleTop=true;
-   }
-  }
- }
-
- for(let i=0;i<recentLow.length-1;i++){
-  for(let j=i+1;j<recentLow.length;j++){
-   const a=recentLow[i],b=recentLow[j];
-   const diff=Math.abs(a.v-b.v)/Math.max(a.v,b.v);
-   const middle=data.slice(a.i+1,b.i);
-   const peak=middle.length?Math.max(...middle.map(x=>num(x.priceMax))):Math.max(a.v,b.v);
-   if(b.i-a.i>=5&&b.i-a.i<=40&&diff<0.025&&peak>Math.max(a.v,b.v)*1.04){
-    doubleBottom=true;
-   }
-  }
- }
-
- for(let i=Math.max(0,recentHigh.length-5);i<recentHigh.length-2;i++){
-  const a=recentHigh[i],b=recentHigh[i+1],c=recentHigh[i+2];
-  const spread=(Math.max(a.v,b.v,c.v)-Math.min(a.v,b.v,c.v))/((a.v+b.v+c.v)/3);
-  if(c.i-a.i<=55&&spread<0.035)tripleTop=true;
- }
-
- for(let i=Math.max(0,recentLow.length-5);i<recentLow.length-2;i++){
-  const a=recentLow[i],b=recentLow[i+1],c=recentLow[i+2];
-  const spread=(Math.max(a.v,b.v,c.v)-Math.min(a.v,b.v,c.v))/((a.v+b.v+c.v)/3);
-  if(c.i-a.i<=55&&spread<0.035)tripleBottom=true;
- }
-
- if(tripleTop)out.push(["سقف سه‌قلو احتمالی","سه قله نزدیک به یک محدوده قیمتی شناسایی شده‌اند."]);
- else if(doubleTop)out.push(["سقف دوقلو احتمالی","دو قله نزدیک به یک محدوده قیمتی با اصلاح بین آن‌ها دیده شده‌اند."]);
-
- if(tripleBottom)out.push(["کف سه‌قلو احتمالی","سه کف نزدیک به یک محدوده قیمتی شناسایی شده‌اند."]);
- else if(doubleBottom)out.push(["کف دوقلو احتمالی","دو کف نزدیک به یک محدوده قیمتی با بازگشت بین آن‌ها دیده شده‌اند."]);
-
- // مثلث‌ها و کنج‌ها
- const h=highs.slice(-5);
- const l=lows.slice(-5);
- const upper=regression(h);
- const lower=regression(l);
-
- if(upper&&lower&&n>=30){
-  const start=n-30,end=n-1;
-  const gapStart=lineAt(upper,start)-lineAt(lower,start);
-  const gapEnd=lineAt(upper,end)-lineAt(lower,end);
-  const avg=data.slice(-30).reduce((s,x)=>s+num(x.pClosing),0)/30;
-
-  const us=upper.slope/avg;
-  const ls=lower.slope/avg;
-
-  if(gapStart>0&&gapEnd>0&&gapEnd<gapStart*0.80){
-   if(us< -0.0005&&ls>0.0005){
-    out.push(["مثلث متقارن احتمالی","خط مقاومت نزولی و حمایت صعودی در حال نزدیک‌شدن هستند."]);
-   }else if(Math.abs(us)<0.0005&&ls>0.0005){
-    out.push(["مثلث صعودی احتمالی","مقاومت تقریباً افقی و حمایت صعودی شناسایی شده‌اند."]);
-   }else if(Math.abs(ls)<0.0005&&us< -0.0005){
-    out.push(["مثلث نزولی احتمالی","حمایت تقریباً افقی و مقاومت نزولی شناسایی شده‌اند."]);
-   }else if(us>0&&ls>0){
-    out.push(["کنج صعودی احتمالی","هر دو خط روند صعودی‌اند و فاصله آن‌ها در حال کاهش است."]);
-   }else if(us<0&&ls<0){
-    out.push(["کنج نزولی احتمالی","هر دو خط روند نزولی‌اند و فاصله آن‌ها در حال کاهش است."]);
-   }
-  }
- }
-
- // پرچم: حرکت سریع قبلی و تثبیت کوتاه بعد از آن
- if(n>=40){
-  const impulse=data[n-16].pClosing/data[n-36].pClosing-1;
-  const flag=data.slice(-15);
-  const maxH=Math.max(...flag.map(x=>num(x.priceMax)));
-  const minL=Math.min(...flag.map(x=>num(x.priceMin)));
-  const range=(maxH-minL)/Math.max(1,minL);
-
-  const first=flag[0].pClosing;
-  const last=flag[flag.length-1].pClosing;
-  const drift=last/first-1;
-
-  if(impulse>0.10&&range<0.09&&drift<0.04){
-   out.push(["پرچم صعودی احتمالی","حرکت صعودی قبلی همراه با دوره تثبیت کوتاه دیده شده است."]);
-  }else if(impulse< -0.10&&range<0.09&&drift> -0.04){
-   out.push(["پرچم نزولی احتمالی","حرکت نزولی قبلی همراه با دوره تثبیت کوتاه دیده شده است."]);
-  }
- }
-
- $("patternResults").replaceChildren();
-
- if(!out.length){
-  $("patternStatus").textContent="الگوی کلاسیک با معیارهای اولیه این نسخه تأیید نشد.";
-  return;
- }
-
- $("patternStatus").textContent=
-  "تعداد نامزدهای شناسایی‌شده: "+fa(out.length)+" — نیازمند بررسی چشمی";
-
- out.forEach(([name,desc])=>{
-  const box=document.createElement("div");
-  box.className="pattern";
-
-  const strong=document.createElement("strong");
-  strong.textContent=name;
-
-  const p=document.createElement("small");
-  p.textContent=desc;
-
-  box.append(strong,p);
-  $("patternResults").appendChild(box);
- });
-}
-
-// دیده‌بان
-function addWatch(){
- const s=$("watchInput").value.trim();
- if(!s||watch.includes(s))return;
-
- watch.push(s);
- localStorage.setItem("sta_symbols",JSON.stringify(watch));
- $("watchInput").value="";
- renderWatch();
-}
-
-function renderWatch(){
- const box=$("watchList");
- box.replaceChildren();
-
- watch.forEach(s=>{
-  const b=document.createElement("button");
-  b.className="resultItem";
-  b.textContent=s;
-  b.onclick=()=>{
-   $("symbol").value=s;
-   searchSymbol();
-   window.scrollTo({top:0,behavior:"smooth"});
+  return {
+    ready: true,
+    count: joined.length,
+    netValue: totalNetValue,
+    turnover: totalTurnover,
+    flowPct: totalTurnover ? (totalNetValue / totalTurnover) * 100 : 0,
+    netVolumePct: totalVolume ? (totalNetVolume / totalVolume) * 100 : 0,
+    positiveDays,
+    negativeDays,
+    persistence: (positiveDays / joined.length) * 100,
+    rows: joined
   };
-  box.appendChild(b);
- });
 }
 
-// مدیریت ریسک
-function calc(){
- const c=num($("capital").value);
- const r=num($("risk").value)/100;
- const e=num($("entry").value);
- const st=num($("stop").value);
+async function loadStock(item) {
+  const instrumentCode = String(item.insCode || '');
+  if (!/^\d{8,20}$/.test(instrumentCode)) {
+    alert('کد نماد معتبر نیست.');
+    return;
+  }
 
- if(c<=0||r<=0||e<=0||st<=0||st>=e){
-  $("calcResult").textContent=
-   "مقادیر را بررسی کنید؛ حد ضرر باید کمتر از قیمت ورود باشد.";
-  return;
- }
+  currentSelectedCode = instrumentCode;
+  currentHistory = [];
+  currentIndicators = null;
+  $('stockPanel').classList.remove('hidden');
+  $('stockPanel').scrollIntoView({ behavior: 'smooth' });
+  $('stockName').textContent = item.lVal18AFC || item.lVal30 || 'نماد';
+  $('stockMeta').textContent = 'در حال دریافت اطلاعات...';
+  clearStockPanels();
 
- const riskMoney=c*r;
- const qty=Math.floor(riskMoney/(e-st));
- const cost=qty*e;
+  try {
+    const infoResponse = await api(`/Instrument/GetInstrumentInfo/${instrumentCode}`);
+    const info = infoResponse.instrumentInfo;
+    if (!info || String(info.insCode) !== instrumentCode) {
+      throw new Error('هویت نماد در پاسخ مشخصات تأیید نشد.');
+    }
 
- $("calcResult").textContent=
-  "ریسک مجاز: "+fa(riskMoney)+
-  " تومان | تعداد تقریبی: "+fa(qty)+
-  " سهم | ارزش خرید: "+fa(cost)+" تومان";
+    $('stockName').textContent = info.lVal18AFC || item.lVal18AFC || 'نماد';
+    $('stockMeta').textContent = `${info.lVal30 || ''} | صنعت: ${info.sector?.lSecVal || 'نامشخص'} | ${info.flowTitle || ''}`;
+    $('infoMetrics').append(
+      metric('EPS برآوردی', info.eps?.estimatedEPS || 'نامشخص'),
+      metric('P/E صنعت', info.eps?.sectorPE ?? 'نامشخص'),
+      metric('کمترین قیمت سال', fa(info.minYear, 0), 'ریال'),
+      metric('بیشترین قیمت سال', fa(info.maxYear, 0), 'ریال')
+    );
+
+    const historyResponse = await api(`/ClosingPrice/GetClosingPriceDailyList/${instrumentCode}/365`);
+    const rawPrices = Array.isArray(historyResponse.closingPriceDaily) ? historyResponse.closingPriceDaily : [];
+    const prices = rawPrices
+      .filter((row) => String(row.insCode) === instrumentCode
+        && number(row.qTotTran5J) > 0
+        && number(row.zTotTran) > 0
+        && number(row.pClosing) > 0
+        && number(row.qTotCap) > 0)
+      .sort((a, b) => number(a.dEven) - number(b.dEven));
+
+    if (prices.length < 20) throw new Error('تعداد روزهای معاملاتی معتبر برای تحلیل کافی نیست.');
+    currentHistory = prices;
+
+    const latest = prices[prices.length - 1];
+    $('priceDate').textContent = `آخرین روز معاملاتی دارای حجم: ${dateText(latest.dEven)}`;
+    $('priceMetrics').append(
+      metric('قیمت پایانی', fa(latest.pClosing, 0), 'ریال'),
+      metric('آخرین قیمت ثبت‌شده', fa(latest.pDrCotVal, 0), 'ریال'),
+      metric('کمترین روز', fa(latest.priceMin, 0), 'ریال'),
+      metric('بیشترین روز', fa(latest.priceMax, 0), 'ریال'),
+      metric('حجم معاملات', fa(latest.qTotTran5J, 0), 'سهم'),
+      metric('ارزش معاملات', toman(latest.qTotCap), 'تومان')
+    );
+
+    $('historySummary').textContent = `رکورد خام دریافتی: ${fa(rawPrices.length, 0)} | روزهای دارای معامله: ${fa(prices.length, 0)} | از ${dateText(prices[0].dEven)} تا ${dateText(latest.dEven)}`;
+    renderHistory(prices);
+
+    setStatus('smartSignal', 'در حال دریافت تاریخچه حقیقی/حقوقی...', 'warning');
+    const clientMap = await getClientHistory(instrumentCode, prices);
+    const joinedRows = buildJoinedRows(prices, clientMap);
+    renderSmartMoney(prices, clientMap, joinedRows);
+
+    const indicators = calculateIndicators(prices);
+    currentIndicators = indicators;
+    showTechnical(indicators);
+    drawPriceChart(prices, indicators);
+    drawVolumeChart(prices);
+    renderVolumeMetrics(prices);
+    detectPatterns(prices);
+  } catch (error) {
+    $('stockMeta').textContent = `خطا: ${error.message}`;
+    setStatus('smartSignal', `تحلیل پول هوشمند کامل نشد: ${error.message}`, 'danger');
+    setStatus('moneyStatus', 'اطلاعات کامل دریافت نشد.', 'danger');
+    setStatus('patternStatus', 'تحلیل کامل انجام نشد.', 'warning');
+  }
 }
 
-// یادداشت
-function saveNotes(){
- localStorage.setItem("sta_notes",$("notes").value);
- $("saved").textContent="ذخیره شد.";
-}
-
-$("notes").value=localStorage.getItem("sta_notes")||"";
-renderWatch();
-
-$("symbol").addEventListener("keydown",e=>{
- if(e.key==="Enter")searchSymbol();
-});
-
-window.addEventListener("resize",()=>{
- if(currentHistory.length){
-  const closes=currentHistory.map(x=>num(x.pClosing));
-  drawChart(currentHistory,{
-   ma20Series:sma(closes,20),
-   ma50Series:sma(closes,50)
+function renderHistory(prices) {
+  prices.slice().reverse().slice(0, 40).forEach((row) => {
+    const tr = document.createElement('tr');
+    const values = [
+      dateText(row.dEven), fa(row.pClosing, 0), fa(row.pDrCotVal, 0),
+      fa(row.priceMin, 0), fa(row.priceMax, 0), fa(row.qTotTran5J, 0), toman(row.qTotCap)
+    ];
+    values.forEach((value) => {
+      const td = document.createElement('td');
+      td.textContent = value;
+      tr.appendChild(td);
+    });
+    $('historyRows').appendChild(tr);
   });
- }
-});
+}
 
-if("serviceWorker" in navigator){
- window.addEventListener("load",()=>{
-  navigator.serviceWorker.register("./sw.js").catch(()=>{});
- });
+function renderSmartMoney(prices, clientMap, joinedRows) {
+  const latestPrice = prices[prices.length - 1];
+  const latestClient = clientMap.get(String(latestPrice.dEven));
+  const periods = [1, 3, 5, 10];
+  const stats = new Map();
+
+  periods.forEach((period) => {
+    const result = exactWindowStats(prices, clientMap, period);
+    stats.set(period, result);
+    const tr = document.createElement('tr');
+    const values = result.ready
+      ? [
+          `${period} روز`, toman(result.netValue), toman(result.turnover),
+          `${result.flowPct.toFixed(2)}٪`, `${fa(result.positiveDays, 0)} از ${fa(result.count, 0)}`
+        ]
+      : [`${period} روز`, '—', '—', 'داده ناکامل', result.reason];
+
+    values.forEach((value) => {
+      const td = document.createElement('td');
+      td.textContent = value;
+      tr.appendChild(td);
+    });
+    $('flowRows').appendChild(tr);
+  });
+
+  if (!latestClient) {
+    setStatus('smartSignal', 'داده حقیقی/حقوقی آخرین روز معاملاتی موجود نیست؛ برای روزهای دارای داده گزارش شده است.', 'warning');
+    $('moneyDate').textContent = 'آخرین تاریخ دارای داده حقیقی/حقوقی در بازه اخیر مشخص نیست.';
+    setStatus('moneyStatus', `تعداد روزهای دارای داده هم‌زمان: ${fa(joinedRows.length, 0)} از ${fa(prices.length, 0)} روز معاملاتی.`, 'warning');
+    return;
+  }
+
+  const latestJoined = joinedRows.find((row) => row.date === String(latestPrice.dEven));
+  if (!latestJoined) {
+    setStatus('smartSignal', 'داده حقیقی/حقوقی آخرین روز معاملاتی قابل تطبیق نیست.', 'warning');
+    return;
+  }
+
+  const buyRealVolume = number(latestClient.buy_I_Volume);
+  const sellRealVolume = number(latestClient.sell_I_Volume);
+  const buyRealCount = number(latestClient.buy_I_Count);
+  const sellRealCount = number(latestClient.sell_I_Count);
+  const averageBuy = buyRealCount ? buyRealVolume / buyRealCount : 0;
+  const averageSell = sellRealCount ? sellRealVolume / sellRealCount : 0;
+  const power = averageSell ? averageBuy / averageSell : 0;
+
+  const sumBuyVolume = buyRealVolume + number(latestClient.buy_N_Volume);
+  const sumSellVolume = sellRealVolume + number(latestClient.sell_N_Volume);
+  const marketVolume = number(latestPrice.qTotTran5J);
+  const buyMatch = Math.abs(sumBuyVolume - marketVolume) <= Math.max(1, marketVolume * 0.001);
+  const sellMatch = Math.abs(sumSellVolume - marketVolume) <= Math.max(1, marketVolume * 0.001);
+
+  $('moneyDate').textContent = `آخرین تاریخ دارای داده حقیقی/حقوقی: ${dateText(latestPrice.dEven)}`;
+  setStatus(
+    'moneyStatus',
+    `تاریخچه کامل: ${fa(clientMap.size, 0)} رکورد | تطبیق حجم خرید: ${buyMatch ? 'سازگار' : 'نیازمند بررسی'} | تطبیق حجم فروش: ${sellMatch ? 'سازگار' : 'نیازمند بررسی'}`,
+    buyMatch && sellMatch ? 'success' : 'warning'
+  );
+
+  $('moneyMetrics').append(
+    metric('خالص خرید حقیقی امروز', toman(latestJoined.netValue), 'تومان'),
+    metric('میانگین خرید هر کد حقیقی', fa(averageBuy), 'سهم'),
+    metric('میانگین فروش هر کد حقیقی', fa(averageSell), 'سهم'),
+    metric('قدرت خریدار به فروشنده', power ? power.toFixed(2) : 'نامشخص'),
+    metric('خریداران حقیقی', fa(buyRealCount, 0), 'کد'),
+    metric('فروشندگان حقیقی', fa(sellRealCount, 0), 'کد'),
+    metric('خالص حجم حقوقی', fa(number(latestClient.buy_N_Volume) - number(latestClient.sell_N_Volume), 0), 'سهم')
+  );
+
+  const s3 = stats.get(3);
+  const s5 = stats.get(5);
+  const s10 = stats.get(10);
+
+  if (!s3.ready || !s5.ready || !s10.ready) {
+    setStatus('smartSignal', 'امتیاز پول هوشمند صادر نشد؛ داده‌های هم‌زمان و کامل برای هر ۱۰ جلسه معاملاتی اخیر لازم است.', 'warning');
+    $('smartExplanation').textContent = `روزهای دارای تطبیق قیمت و حقیقی/حقوقی در تاریخچه: ${fa(joinedRows.length, 0)}. بازه‌های ناقص در جدول با خط تیره نشان داده شده‌اند و وارد امتیاز نمی‌شوند.`;
+    return;
+  }
+
+  const latestIndex = prices.length - 1;
+  const previous20 = prices.slice(Math.max(0, latestIndex - 20), latestIndex).map((row) => number(row.qTotTran5J)).filter((value) => value > 0);
+  const previous50 = prices.slice(Math.max(0, latestIndex - 50), latestIndex).map((row) => number(row.qTotTran5J)).filter((value) => value > 0);
+  const previous20Turnover = prices.slice(Math.max(0, latestIndex - 20), latestIndex).map((row) => number(row.qTotCap)).filter((value) => value > 0);
+  const rvol20 = previous20.length ? number(latestPrice.qTotTran5J) / average(previous20) : 0;
+  const rvol50 = previous50.length ? number(latestPrice.qTotTran5J) / average(previous50) : 0;
+  const turnoverRatio20 = previous20Turnover.length ? number(latestPrice.qTotCap) / average(previous20Turnover) : 0;
+  const volumeZScore = calculateLogVolumeZScore(prices, latestIndex);
+  const positivePersistence = s10.positiveDays / s10.count;
+  const negativePersistence = s10.negativeDays / s10.count;
+
+  const indicators = currentIndicators || calculateIndicators(prices);
+  const return5 = prices.length > 5
+    ? ((number(latestPrice.pClosing) / number(prices[prices.length - 6].pClosing)) - 1) * 100
+    : 0;
+  const pricePositive = indicators.ma20 !== null && number(latestPrice.pClosing) > indicators.ma20 && return5 > 0;
+  const priceNegative = indicators.ma20 !== null && number(latestPrice.pClosing) < indicators.ma20 && return5 < 0;
+
+  // وزن‌ها و آستانه‌ها آزمایشی‌اند؛ تا انجام بک‌تست نباید به‌عنوان سیگنال قطعی تلقی شوند.
+  const flowScore = clamp(50 + 50 * Math.tanh(s5.flowPct / 5));
+  const persistenceScore = positivePersistence * 100;
+  const volumeScore = clamp(50 + 20 * Math.log(Math.max(0.05, rvol20 || 0.05)));
+  const powerScore = power > 0 ? clamp(50 + 20 * Math.log(power)) : 50;
+  const priceScore = clamp(
+    50
+    + (indicators.ma20 !== null && latestPrice.pClosing >= indicators.ma20 ? 10 : -10)
+    + (indicators.ma50 !== null && latestPrice.pClosing >= indicators.ma50 ? 10 : -10)
+    + clamp(return5 * 1.5, -15, 15),
+    0,
+    100
+  );
+  const score = Math.round(
+    flowScore * 0.35
+    + persistenceScore * 0.20
+    + volumeScore * 0.15
+    + powerScore * 0.15
+    + priceScore * 0.15
+  );
+
+  let label = 'بدون نشانه معتبر ورود یا خروج';
+  let signalType = 'warning';
+  if (score >= 72 && s5.flowPct >= 3 && s3.flowPct > 0 && positivePersistence >= 0.6 && rvol20 >= 1.5 && power >= 1.2 && pricePositive) {
+    label = 'نامزد ورود قوی‌تر پول حقیقی؛ نیازمند تأیید چارت';
+    signalType = 'success';
+  } else if (score >= 60 && s5.flowPct > 0 && s3.flowPct > 0 && positivePersistence >= 0.6) {
+    label = 'نشانه احتمالی ورود پول حقیقی';
+    signalType = 'success';
+  } else if (score <= 28 && s5.flowPct <= -3 && s3.flowPct < 0 && negativePersistence >= 0.6 && rvol20 >= 1.5 && power > 0 && power < 0.9 && priceNegative) {
+    label = 'نامزد خروج قوی‌تر پول حقیقی؛ نیازمند تأیید چارت';
+    signalType = 'danger';
+  } else if (score <= 40 && s5.flowPct < 0 && s3.flowPct < 0 && negativePersistence >= 0.6) {
+    label = 'نشانه احتمالی خروج پول حقیقی';
+    signalType = 'danger';
+  }
+
+  setStatus('smartSignal', `${label} | امتیاز آزمایشی: ${score} از ۱۰۰`, signalType);
+  $('smartMetrics').append(
+    metric('جریان پول امروز نسبت به معاملات', latestJoined.flowPct.toFixed(2), '٪'),
+    metric('نسبت جریان پول ۳ روزه', s3.flowPct.toFixed(2), '٪'),
+    metric('نسبت جریان پول ۵ روزه', s5.flowPct.toFixed(2), '٪'),
+    metric('نسبت جریان پول ۱۰ روزه', s10.flowPct.toFixed(2), '٪'),
+    metric('حجم امروز / میانگین ۲۰ روز', rvol20.toFixed(2), 'برابر'),
+    metric('حجم امروز / میانگین ۵۰ روز', rvol50.toFixed(2), 'برابر'),
+    metric('ارزش معاملات امروز / میانگین ۲۰ روز', turnoverRatio20.toFixed(2), 'برابر'),
+    metric('تداوم روزهای مثبت در ۱۰ روز', (positivePersistence * 100).toFixed(0), '٪'),
+    metric('خالص حجم حقیقی امروز', latestJoined.netVolumePct.toFixed(2), '٪'),
+    metric('Z حجم لگاریتمی نسبت به ۵۰ جلسه', volumeZScore === null ? 'داده ناکافی' : volumeZScore.toFixed(2))
+  );
+
+  $('smartExplanation').textContent = `قدرت خریدار حقیقی امروز: ${power ? power.toFixed(2) : 'نامشخص'} | بازده ۵ جلسه اخیر: ${return5.toFixed(2)}٪ | روزهای منفی جریان پول در ۱۰ جلسه: ${fa(s10.negativeDays, 0)} از ۱۰. امتیاز و آستانه‌ها آزمایشی‌اند و هنوز با آزمون خارج از نمونه بورس ایران بهینه‌سازی نشده‌اند.`;
+}
+
+function calculateLogVolumeZScore(prices, lastIndex) {
+  const reference = prices
+    .slice(Math.max(0, lastIndex - 50), lastIndex)
+    .map((row) => number(row.qTotTran5J))
+    .filter((value) => value > 0)
+    .map((value) => Math.log(value));
+
+  if (reference.length < 20) return null;
+  const mean = average(reference);
+  const variance = average(reference.map((value) => (value - mean) ** 2));
+  const deviation = Math.sqrt(variance);
+  if (!deviation) return null;
+  return (Math.log(number(prices[lastIndex].qTotTran5J)) - mean) / deviation;
+}
+
+function renderVolumeMetrics(prices) {
+  const lastIndex = prices.length - 1;
+  const latest = prices[lastIndex];
+  const prior20 = prices.slice(Math.max(0, lastIndex - 20), lastIndex).map((row) => number(row.qTotTran5J)).filter((value) => value > 0);
+  const prior50 = prices.slice(Math.max(0, lastIndex - 50), lastIndex).map((row) => number(row.qTotTran5J)).filter((value) => value > 0);
+  const avg20 = average(prior20);
+  const avg50 = average(prior50);
+  const ratio20 = avg20 ? number(latest.qTotTran5J) / avg20 : 0;
+  const ratio50 = avg50 ? number(latest.qTotTran5J) / avg50 : 0;
+  const zScore = calculateLogVolumeZScore(prices, lastIndex);
+
+  $('volumeMetrics').append(
+    metric('حجم امروز', fa(latest.qTotTran5J, 0), 'سهم'),
+    metric('میانگین ۲۰ جلسه قبل', fa(avg20, 0), 'سهم'),
+    metric('میانگین ۵۰ جلسه قبل', fa(avg50, 0), 'سهم'),
+    metric('نسبت حجم به میانگین ۲۰', ratio20.toFixed(2), 'برابر'),
+    metric('نسبت حجم به میانگین ۵۰', ratio50.toFixed(2), 'برابر'),
+    metric('Z حجم لگاریتمی', zScore === null ? 'داده ناکافی' : zScore.toFixed(2))
+  );
+
+  const label = ratio20 >= 2 && zScore !== null && zScore >= 2
+    ? 'حجم غیرعادی قوی نسبت به سابقه همان نماد دیده می‌شود.'
+    : ratio20 >= 1.5
+      ? 'حجم بالاتر از میانگین است؛ برای تأیید به جریان پول و قیمت نیاز دارد.'
+      : 'افزایش غیرعادی برجسته‌ای در حجم نسبت به میانگین ۲۰ جلسه دیده نمی‌شود.';
+  const note = document.createElement('p');
+  note.className = 'muted';
+  note.textContent = label;
+  $('volumeMetrics').appendChild(note);
+}
+
+function calculateIndicators(prices) {
+  const closes = prices.map((row) => number(row.pClosing));
+  const ma20 = sma(closes, 20);
+  const ma50 = sma(closes, 50);
+  const ma200 = sma(closes, 200);
+  const ema12 = ema(closes, 12);
+  const ema26 = ema(closes, 26);
+  const macd = closes.map((_, index) => (
+    ema12[index] !== null && ema26[index] !== null ? ema12[index] - ema26[index] : null
+  ));
+  const validMacd = macd.filter((value) => value !== null);
+  const validSignal = ema(validMacd, 9);
+  const signal = Array(closes.length).fill(null);
+  let signalIndex = 0;
+  macd.forEach((value, index) => {
+    if (value !== null) signal[index] = validSignal[signalIndex++];
+  });
+
+  const rsi = calculateWilderRsi(closes, 14);
+  const last = closes.length - 1;
+  return {
+    close: closes[last],
+    ma20: ma20[last],
+    ma50: ma50[last],
+    ma200: ma200[last],
+    rsi,
+    macd: macd[last],
+    signal: signal[last],
+    ma20Series: ma20,
+    ma50Series: ma50
+  };
+}
+
+function calculateWilderRsi(values, period) {
+  if (values.length <= period) return null;
+  let gains = 0;
+  let losses = 0;
+
+  for (let index = 1; index <= period; index += 1) {
+    const change = values[index] - values[index - 1];
+    gains += Math.max(0, change);
+    losses += Math.max(0, -change);
+  }
+
+  let averageGain = gains / period;
+  let averageLoss = losses / period;
+  for (let index = period + 1; index < values.length; index += 1) {
+    const change = values[index] - values[index - 1];
+    averageGain = ((averageGain * (period - 1)) + Math.max(0, change)) / period;
+    averageLoss = ((averageLoss * (period - 1)) + Math.max(0, -change)) / period;
+  }
+
+  if (averageLoss === 0 && averageGain === 0) return 50;
+  if (averageLoss === 0) return 100;
+  if (averageGain === 0) return 0;
+  const relativeStrength = averageGain / averageLoss;
+  return 100 - (100 / (1 + relativeStrength));
+}
+
+function sma(values, period) {
+  return values.map((_, index) => (
+    index < period - 1 ? null : average(values.slice(index - period + 1, index + 1))
+  ));
+}
+
+function ema(values, period) {
+  const result = Array(values.length).fill(null);
+  if (values.length < period) return result;
+  let previous = average(values.slice(0, period));
+  result[period - 1] = previous;
+  const alpha = 2 / (period + 1);
+
+  for (let index = period; index < values.length; index += 1) {
+    previous = values[index] * alpha + previous * (1 - alpha);
+    result[index] = previous;
+  }
+  return result;
+}
+
+function showTechnical(indicators) {
+  $('technicalMetrics').append(
+    metric('میانگین ۲۰ روزه', indicators.ma20 === null ? 'نامشخص' : fa(Math.round(indicators.ma20), 0), 'ریال'),
+    metric('میانگین ۵۰ روزه', indicators.ma50 === null ? 'نامشخص' : fa(Math.round(indicators.ma50), 0), 'ریال'),
+    metric('میانگین ۲۰۰ روزه', indicators.ma200 === null ? 'داده کافی نیست' : fa(Math.round(indicators.ma200), 0), 'ریال'),
+    metric('RSI 14 - وایلدر', indicators.rsi === null ? 'داده کافی نیست' : indicators.rsi.toFixed(2)),
+    metric('MACD', indicators.macd === null ? 'نامشخص' : indicators.macd.toFixed(2)),
+    metric('خط سیگنال MACD', indicators.signal === null ? 'نامشخص' : indicators.signal.toFixed(2))
+  );
+
+  const comments = [];
+  if (indicators.ma20 !== null) comments.push(indicators.close > indicators.ma20
+    ? 'قیمت بالاتر از میانگین ۲۰ روزه است.' : 'قیمت پایین‌تر از میانگین ۲۰ روزه است.');
+  if (indicators.ma50 !== null) comments.push(indicators.close > indicators.ma50
+    ? 'قیمت بالاتر از میانگین ۵۰ روزه است.' : 'قیمت پایین‌تر از میانگین ۵۰ روزه است.');
+  if (indicators.ma200 !== null) comments.push(indicators.close > indicators.ma200
+    ? 'قیمت بالاتر از میانگین ۲۰۰ روزه است.' : 'قیمت پایین‌تر از میانگین ۲۰۰ روزه است.');
+  if (indicators.rsi !== null) comments.push(indicators.rsi >= 70
+    ? 'RSI در محدوده اشباع خرید است.'
+    : indicators.rsi <= 30 ? 'RSI در محدوده اشباع فروش است.' : 'RSI در محدوده میانی است.');
+  if (indicators.macd !== null && indicators.signal !== null) comments.push(indicators.macd > indicators.signal
+    ? 'MACD بالاتر از خط سیگنال است.' : 'MACD پایین‌تر از خط سیگنال است.');
+  $('technicalSummary').textContent = comments.join(' ');
+}
+
+function drawPriceChart(prices, indicators) {
+  const canvas = $('priceChart');
+  const bounds = canvas.getBoundingClientRect();
+  const ratio = window.devicePixelRatio || 1;
+  const width = Math.max(300, bounds.width);
+  const height = Math.max(200, bounds.height);
+  canvas.width = width * ratio;
+  canvas.height = height * ratio;
+
+  const context = canvas.getContext('2d');
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  const left = 48;
+  const right = 10;
+  const top = 15;
+  const bottom = 28;
+  const plotWidth = width - left - right;
+  const plotHeight = height - top - bottom;
+  const closes = prices.map((row) => number(row.pClosing));
+  const maximum = Math.max(...closes);
+  const minimum = Math.min(...closes);
+  const range = maximum - minimum || 1;
+  const x = (index) => left + (index / Math.max(1, closes.length - 1)) * plotWidth;
+  const y = (value) => top + ((maximum - value) / range) * plotHeight;
+
+  context.fillStyle = '#0f1b2b';
+  context.fillRect(0, 0, width, height);
+  context.font = '10px Tahoma';
+  for (let line = 0; line <= 4; line += 1) {
+    const yPosition = top + (line * plotHeight / 4);
+    context.strokeStyle = '#34445a';
+    context.beginPath();
+    context.moveTo(left, yPosition);
+    context.lineTo(width - right, yPosition);
+    context.stroke();
+    context.fillStyle = '#aab8ca';
+    context.fillText(String(Math.round(maximum - (line * range / 4))), 2, yPosition + 3);
+  }
+
+  function drawLine(values, color) {
+    context.beginPath();
+    context.strokeStyle = color;
+    context.lineWidth = 1.5;
+    let started = false;
+    values.forEach((value, index) => {
+      if (value === null || value === undefined) return;
+      if (!started) {
+        context.moveTo(x(index), y(value));
+        started = true;
+      } else {
+        context.lineTo(x(index), y(value));
+      }
+    });
+    context.stroke();
+  }
+
+  drawLine(closes, '#f0f4fa');
+  drawLine(indicators.ma20Series, '#46a6ff');
+  drawLine(indicators.ma50Series, '#f3c653');
+  context.fillStyle = '#aab8ca';
+  context.fillText(dateText(prices[0].dEven), left, height - 7);
+  context.fillText(dateText(prices[prices.length - 1].dEven), width - 105, height - 7);
+}
+
+function drawVolumeChart(prices) {
+  const canvas = $('volumeChart');
+  const bounds = canvas.getBoundingClientRect();
+  const ratio = window.devicePixelRatio || 1;
+  const width = Math.max(300, bounds.width);
+  const height = Math.max(180, bounds.height);
+  canvas.width = width * ratio;
+  canvas.height = height * ratio;
+
+  const context = canvas.getContext('2d');
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  const volumes = prices.map((row) => number(row.qTotTran5J));
+  const priorAverages = volumes.map((_, index) => index >= 20 ? average(volumes.slice(index - 20, index)) : null);
+  const maxValue = Math.max(...volumes, ...priorAverages.filter((value) => value !== null)) * 1.08 || 1;
+  const left = 8;
+  const right = 8;
+  const top = 12;
+  const bottom = 12;
+  const plotWidth = width - left - right;
+  const plotHeight = height - top - bottom;
+  const step = plotWidth / volumes.length;
+
+  context.fillStyle = '#0f1b2b';
+  context.fillRect(0, 0, width, height);
+  volumes.forEach((volume, index) => {
+    const barHeight = (volume / maxValue) * plotHeight;
+    context.fillStyle = index === volumes.length - 1 ? '#f3c653' : '#4978a8';
+    context.fillRect(left + index * step, top + plotHeight - barHeight, Math.max(1, step * 0.68), barHeight);
+  });
+
+  context.beginPath();
+  context.strokeStyle = '#46a6ff';
+  context.lineWidth = 1.5;
+  let started = false;
+  priorAverages.forEach((value, index) => {
+    if (value === null) return;
+    const x = left + (index + 0.34) * step;
+    const y = top + plotHeight - (value / maxValue) * plotHeight;
+    if (!started) {
+      context.moveTo(x, y);
+      started = true;
+    } else {
+      context.lineTo(x, y);
+    }
+  });
+  context.stroke();
+}
+
+function findPivots(data, field, type, radius = 2) {
+  const pivots = [];
+  for (let index = radius; index < data.length - radius; index += 1) {
+    const value = number(data[index][field]);
+    let isPivot = true;
+    for (let offset = index - radius; offset <= index + radius; offset += 1) {
+      if (offset === index) continue;
+      const other = number(data[offset][field]);
+      if ((type === 'high' && other > value) || (type === 'low' && other < value)) {
+        isPivot = false;
+        break;
+      }
+    }
+    if (isPivot) pivots.push({ index, value });
+  }
+  return pivots;
+}
+
+function regression(points) {
+  if (points.length < 2) return null;
+  const meanX = average(points.map((point) => point.index));
+  const meanY = average(points.map((point) => point.value));
+  let numerator = 0;
+  let denominator = 0;
+  points.forEach((point) => {
+    numerator += (point.index - meanX) * (point.value - meanY);
+    denominator += (point.index - meanX) ** 2;
+  });
+  const slope = denominator ? numerator / denominator : 0;
+  return { slope, intercept: meanY - slope * meanX };
+}
+
+function lineAt(line, index) {
+  return line.slope * index + line.intercept;
+}
+
+function detectPatterns(data) {
+  const results = [];
+  const total = data.length;
+  const recent = data.slice(-100);
+  const offset = total - recent.length;
+  const highs = findPivots(recent, 'priceMax', 'high').map((point) => ({ ...point, index: point.index + offset }));
+  const lows = findPivots(recent, 'priceMin', 'low').map((point) => ({ ...point, index: point.index + offset }));
+
+  let headShoulders = false;
+  let inverseHeadShoulders = false;
+
+  for (let index = Math.max(0, highs.length - 5); index < highs.length - 2; index += 1) {
+    const [left, head, right] = highs.slice(index, index + 3);
+    if (head.value > left.value * 1.02 && head.value > right.value * 1.02
+      && Math.abs(left.value - right.value) / Math.max(left.value, right.value) < 0.07) {
+      headShoulders = true;
+    }
+  }
+
+  for (let index = Math.max(0, lows.length - 5); index < lows.length - 2; index += 1) {
+    const [left, head, right] = lows.slice(index, index + 3);
+    if (head.value < left.value * 0.98 && head.value < right.value * 0.98
+      && Math.abs(left.value - right.value) / Math.max(left.value, right.value) < 0.07) {
+      inverseHeadShoulders = true;
+    }
+  }
+
+  if (headShoulders) results.push(['سر و شانه احتمالی', 'سه قله با قله میانی بالاتر شناسایی شده است.']);
+  if (inverseHeadShoulders) results.push(['سر و شانه معکوس احتمالی', 'سه کف با کف میانی پایین‌تر شناسایی شده است.']);
+
+  let doubleTop = false;
+  let doubleBottom = false;
+  let tripleTop = false;
+  let tripleBottom = false;
+  const recentHighs = highs.slice(-7);
+  const recentLows = lows.slice(-7);
+
+  for (let first = 0; first < recentHighs.length - 1; first += 1) {
+    for (let second = first + 1; second < recentHighs.length; second += 1) {
+      const a = recentHighs[first];
+      const b = recentHighs[second];
+      const between = data.slice(a.index + 1, b.index);
+      const valley = between.length ? Math.min(...between.map((row) => number(row.priceMin))) : 0;
+      const closePeaks = Math.abs(a.value - b.value) / Math.max(a.value, b.value) < 0.025;
+      if (b.index - a.index >= 5 && b.index - a.index <= 40 && closePeaks
+        && valley < Math.min(a.value, b.value) * 0.96) doubleTop = true;
+    }
+  }
+
+  for (let first = 0; first < recentLows.length - 1; first += 1) {
+    for (let second = first + 1; second < recentLows.length; second += 1) {
+      const a = recentLows[first];
+      const b = recentLows[second];
+      const between = data.slice(a.index + 1, b.index);
+      const peak = between.length ? Math.max(...between.map((row) => number(row.priceMax))) : 0;
+      const closeLows = Math.abs(a.value - b.value) / Math.max(a.value, b.value) < 0.025;
+      if (b.index - a.index >= 5 && b.index - a.index <= 40 && closeLows
+        && peak > Math.max(a.value, b.value) * 1.04) doubleBottom = true;
+    }
+  }
+
+  for (let index = Math.max(0, recentHighs.length - 5); index < recentHighs.length - 2; index += 1) {
+    const values = recentHighs.slice(index, index + 3).map((point) => point.value);
+    if ((Math.max(...values) - Math.min(...values)) / average(values) < 0.035) tripleTop = true;
+  }
+  for (let index = Math.max(0, recentLows.length - 5); index < recentLows.length - 2; index += 1) {
+    const values = recentLows.slice(index, index + 3).map((point) => point.value);
+    if ((Math.max(...values) - Math.min(...values)) / average(values) < 0.035) tripleBottom = true;
+  }
+
+  if (tripleTop) results.push(['سقف سه‌قلو احتمالی', 'سه قله نزدیک به یک محدوده قیمتی دیده شده است.']);
+  else if (doubleTop) results.push(['سقف دوقلو احتمالی', 'دو قله هم‌سطح با اصلاح بین آن‌ها دیده شده است.']);
+  if (tripleBottom) results.push(['کف سه‌قلو احتمالی', 'سه کف نزدیک به یک محدوده قیمتی دیده شده است.']);
+  else if (doubleBottom) results.push(['کف دوقلو احتمالی', 'دو کف نزدیک به یک محدوده قیمتی دیده شده است.']);
+
+  const upperLine = regression(highs.slice(-5));
+  const lowerLine = regression(lows.slice(-5));
+  if (upperLine && lowerLine && total >= 30) {
+    const start = total - 30;
+    const end = total - 1;
+    const gapStart = lineAt(upperLine, start) - lineAt(lowerLine, start);
+    const gapEnd = lineAt(upperLine, end) - lineAt(lowerLine, end);
+    const averagePrice = average(data.slice(-30).map((row) => number(row.pClosing)));
+    const upperSlope = upperLine.slope / averagePrice;
+    const lowerSlope = lowerLine.slope / averagePrice;
+
+    if (gapStart > 0 && gapEnd > 0 && gapEnd < gapStart * 0.8) {
+      if (upperSlope < -0.0005 && lowerSlope > 0.0005) {
+        results.push(['مثلث متقارن احتمالی', 'مقاومت نزولی و حمایت صعودی در حال نزدیک‌شدن‌اند.']);
+      } else if (Math.abs(upperSlope) < 0.0005 && lowerSlope > 0.0005) {
+        results.push(['مثلث صعودی احتمالی', 'مقاومت تقریباً افقی و حمایت صعودی است.']);
+      } else if (Math.abs(lowerSlope) < 0.0005 && upperSlope < -0.0005) {
+        results.push(['مثلث نزولی احتمالی', 'حمایت تقریباً افقی و مقاومت نزولی است.']);
+      } else if (upperSlope > 0 && lowerSlope > 0) {
+        results.push(['کنج صعودی احتمالی', 'دو خط روند صعودی و همگرا هستند.']);
+      } else if (upperSlope < 0 && lowerSlope < 0) {
+        results.push(['کنج نزولی احتمالی', 'دو خط روند نزولی و همگرا هستند.']);
+      }
+    }
+  }
+
+  if (total >= 40) {
+    const impulse = number(data[total - 16].pClosing) / number(data[total - 36].pClosing) - 1;
+    const flag = data.slice(-15);
+    const maximum = Math.max(...flag.map((row) => number(row.priceMax)));
+    const minimum = Math.min(...flag.map((row) => number(row.priceMin)));
+    const range = (maximum - minimum) / Math.max(1, minimum);
+    const drift = number(flag[flag.length - 1].pClosing) / number(flag[0].pClosing) - 1;
+    if (impulse > 0.1 && range < 0.09 && drift < 0.04) {
+      results.push(['پرچم صعودی احتمالی', 'حرکت صعودی سریع و دوره تثبیت کوتاه مشاهده شده است.']);
+    } else if (impulse < -0.1 && range < 0.09 && drift > -0.04) {
+      results.push(['پرچم نزولی احتمالی', 'حرکت نزولی سریع و دوره تثبیت کوتاه مشاهده شده است.']);
+    }
+  }
+
+  $('patternResults').replaceChildren();
+  if (!results.length) {
+    setStatus('patternStatus', 'الگوی کلاسیک با معیارهای اولیه این نسخه شناسایی نشد.', 'warning');
+    return;
+  }
+
+  setStatus('patternStatus', `تعداد نامزدهای شناسایی‌شده: ${fa(results.length, 0)} — نیازمند بررسی چشمی`, 'success');
+  results.forEach(([name, description]) => {
+    const box = document.createElement('div');
+    box.className = 'pattern';
+    const title = document.createElement('strong');
+    title.textContent = name;
+    const text = document.createElement('small');
+    text.textContent = description;
+    box.append(title, text);
+    $('patternResults').appendChild(box);
+  });
+}
+
+function addWatch() {
+  const symbol = $('watchInput').value.trim();
+  if (!symbol || watchList.includes(symbol)) return;
+  watchList.push(symbol);
+  localStorage.setItem('sta_symbols', JSON.stringify(watchList));
+  $('watchInput').value = '';
+  renderWatchList();
+}
+
+function renderWatchList() {
+  const container = $('watchList');
+  container.replaceChildren();
+  watchList.forEach((symbol) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'resultItem';
+    button.textContent = symbol;
+    button.addEventListener('click', () => {
+      $('symbol').value = symbol;
+      searchSymbol();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+    container.appendChild(button);
+  });
+}
+
+function calc() {
+  const capital = number($('capital').value);
+  const riskRate = number($('risk').value) / 100;
+  const entry = number($('entry').value);
+  const stop = number($('stop').value);
+  const lossPerShare = entry - stop;
+
+  if (capital <= 0 || riskRate <= 0 || entry <= 0 || stop <= 0 || lossPerShare <= 0) {
+    $('calcResult').textContent = 'مقادیر را بررسی کنید؛ حد ضرر باید کمتر از قیمت ورود باشد.';
+    return;
+  }
+
+  const riskMoney = capital * riskRate;
+  const quantity = Math.floor(riskMoney / lossPerShare);
+  $('calcResult').textContent = `ریسک مجاز: ${fa(riskMoney, 0)} تومان | تعداد تقریبی: ${fa(quantity, 0)} سهم | ارزش خرید: ${fa(quantity * entry, 0)} تومان`;
+}
+
+function saveNotes() {
+  localStorage.setItem('sta_notes', $('notes').value);
+  $('saved').textContent = 'ذخیره شد.';
+}
+
+function redrawCharts() {
+  if (!currentHistory.length) return;
+  const indicators = currentIndicators || calculateIndicators(currentHistory);
+  drawPriceChart(currentHistory, indicators);
+  drawVolumeChart(currentHistory);
+}
+
+$('notes').value = localStorage.getItem('sta_notes') || '';
+renderWatchList();
+$('symbol').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') searchSymbol();
+});
+window.addEventListener('resize', redrawCharts);
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch((error) => {
+      console.warn('Service worker registration failed:', error);
+    });
+  });
 }
 </script>
 </body>
