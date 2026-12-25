@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>آزمایش اتصال TSETMC</title>
+</head>
+<body style="font-family:tahoma;padding:20px;background:#101827;color:white">
+
+<h2>آزمایش اتصال مستقیم به TSETMC</h2>
+
+<button id="test" style="padding:12px 24px;font-size:16px">
+آزمایش دریافت اطلاعات فولاد
+</button>
+
+<pre id="result" style="white-space:pre-wrap;direction:rtl;margin-top:20px"></pre>
+
+<script>
+const result = document.getElementById("result");
+
+document.getElementById("test").onclick = async () => {
+  result.textContent = "در حال اتصال به TSETMC ...";
+
+  const url =
+    "https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/" +
+    encodeURIComponent("فولاد");
+
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      cache: "no-store"
+    });
+
+    const text = await response.text();
+
+    if (!response.ok) {
+      throw new Error("HTTP " + response.status + ": " + text.slice(0, 300));
+    }
+
+    const data = JSON.parse(text);
+    const items = data.instrumentSearch || [];
+
+    result.textContent =
+      "اتصال موفق بود.\nتعداد نتایج: " + items.length + "\n\n" +
+      items.slice(0, 5).map(x =>
+        x.lVal18AFC + " | " + x.lVal30 +
+        " | کد: " + x.insCode
+      ).join("\n");
+
+  } catch (error) {
+    result.textContent =
+      "اتصال ناموفق بود:\n" + error.message;
+  }
+};
+</script>
+
+</body>
+</html>
