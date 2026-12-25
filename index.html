@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.0.2</title>
+  <title>Smart Trader AI v6.0.3</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -273,7 +273,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.0.2 | منبع: API عمومی TSETMC | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.0.3 | منبع: API عمومی TSETMC | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -500,34 +500,62 @@ function drawMarketComparisonChart(commonRows) {
   context.fillText(dateText(rows[rows.length - 1].dEven), width - 105, height - 7);
 }
 
+function archiveRows(payload) {
+  return responseArray(payload, [
+    'closingPriceDailyHistoryInDay',
+    'closingPriceDailyHistoryWithInstDetails',
+    'closingPriceDailyHistory'
+  ]);
+}
+
+function firstFinite(source, keys) {
+  for (const key of keys) {
+    const raw = source?.[key];
+    if (raw === null || raw === undefined || raw === '') continue;
+    const parsed = typeof raw === 'string' ? Number(raw.replace(/,/g, '')) : Number(raw);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
 function normalizeOrdinaryEquities(payload, targetDate) {
-  const raw = responseArray(payload, ['closingPriceDailyHistoryInDay', 'closingPriceDailyHistoryWithInstDetails']);
+  const raw = archiveRows(payload);
   const rows = [];
   const seen = new Set();
+  const diagnostics = { rawCount: raw.length, validCode: 0, validIsin: 0, targetDate: String(targetDate) };
   raw.forEach((row) => {
-    const code = String(row?.insCode || '');
-    const isin = String(row?.instrumentID || row?.instrumentId || '');
-    // سهام عادی بورس و فرابورس؛ صندوق، اوراق و مشتقات وارد محاسبه پهنای بازار نمی‌شوند.
-    const ordinaryShare = /^(IRO1|IRO3|IRO5|IRO7)/.test(isin) && isin.endsWith('0001');
-    const rowDate = String(row?.dEven || targetDate);
-    const close = number(row?.pClosing);
-    const previous = number(row?.priceYesterday);
-    const trades = number(row?.zTotTran);
-    if (!ordinaryShare || !/^\d{8,20}$/.test(code) || seen.has(code)) return;
+    if (!row || typeof row !== 'object') return;
+    const nested = row.instrument && typeof row.instrument === 'object' ? row.instrument : {};
+    const code = String(row.insCode ?? row.inscode ?? nested.insCode ?? '');
+    const isin = String(row.instrumentID ?? row.instrumentId ?? nested.instrumentID ?? nested.instrumentId ?? '').toUpperCase();
+    const rowDate = String(row.dEven ?? row.date ?? targetDate);
+    const close = firstFinite(row, ['pClosing', 'closingPrice', 'close']) ?? firstFinite(nested, ['pClosing', 'closingPrice', 'close']);
+    const previous = firstFinite(row, ['priceYesterday', 'yesterdayPrice']) ?? firstFinite(nested, ['priceYesterday', 'yesterdayPrice']);
+    const trades = firstFinite(row, ['zTotTran', 'tradeCount', 'transactionCount']) ?? firstFinite(nested, ['zTotTran', 'tradeCount', 'transactionCount']);
+    if (!/^\d{8,20}$/.test(code) || seen.has(code)) return;
+    diagnostics.validCode += 1;
+    // سهام عادی: IRO1 در بورس و IRO3/IRO5/IRO7 در فرابورس؛ صندوق و مشتقه حذف می‌شوند.
+    const marketPrefix = isin.slice(0, 4);
+    const ordinaryShare = ['IRO1', 'IRO3', 'IRO5', 'IRO7'].includes(marketPrefix) && isin.endsWith('0001') && /^[A-Z0-9]{12}$/.test(isin);
+    if (!ordinaryShare) return;
+    diagnostics.validIsin += 1;
     if (rowDate !== '0' && rowDate !== String(targetDate)) return;
-    if (trades <= 0 || close <= 0 || previous <= 0) return;
+    if (!(trades > 0) || !(close > 0) || !(previous > 0)) return;
     seen.add(code);
+    const volume = firstFinite(row, ['qTotTran5J', 'tradeVolume', 'volume']) ?? firstFinite(nested, ['qTotTran5J', 'tradeVolume', 'volume']) ?? 0;
+    const value = firstFinite(row, ['qTotCap', 'tradeValue', 'volumeValue']) ?? firstFinite(nested, ['qTotCap', 'tradeValue', 'volumeValue']) ?? 0;
     rows.push({
       insCode: code,
-      market: isin.slice(0, 4) === 'IRO1' ? 'بورس' : 'فرابورس',
+      market: marketPrefix === 'IRO1' ? 'بورس' : 'فرابورس',
       close,
       previous,
-      volume: number(row.qTotTran5J),
-      value: number(row.qTotCap),
+      volume,
+      value,
+      trades,
       change: close - previous
     });
   });
-  return rows;
+  return { rows, diagnostics };
 }
 
 function calculateMarketBreadth(equities) {
@@ -535,12 +563,13 @@ function calculateMarketBreadth(equities) {
     total: equities.length, advances: 0, declines: 0, unchanged: 0,
     upVolume: 0, downVolume: 0, flatVolume: 0,
     upValue: 0, downValue: 0, flatValue: 0,
-    totalVolume: 0, totalValue: 0,
+    totalVolume: 0, totalValue: 0, totalTrades: 0,
     tse: 0, ifb: 0
   };
   equities.forEach((row) => {
     stats.totalVolume += row.volume;
     stats.totalValue += row.value;
+    stats.totalTrades += number(row.trades);
     if (row.market === 'بورس') stats.tse += 1; else stats.ifb += 1;
     if (row.change > 0) {
       stats.advances += 1; stats.upVolume += row.volume; stats.upValue += row.value;
@@ -593,10 +622,12 @@ function renderMarketIndexData(mainRow, equalRow, mainHistory, equalHistory) {
   const equalIndicators = calculateIndicators(equalHistory);
   const mainLastHistory = mainHistory[mainHistory.length - 1];
   const equalLastHistory = equalHistory[equalHistory.length - 1];
-  const mainCurrent = number(mainRow.xDrNivJIdx004) || mainLastHistory.pClosing;
-  const equalCurrent = number(equalRow.xDrNivJIdx004) || equalLastHistory.pClosing;
-  const mainChange = mainRow.xVarIdxJRfV != null ? number(mainRow.xVarIdxJRfV) : indexReturnPercent(mainHistory, 1);
-  const equalChange = equalRow.xVarIdxJRfV != null ? number(equalRow.xVarIdxJRfV) : indexReturnPercent(equalHistory, 1);
+  // مقادیر و تغییر روزانه از آخرین دو رکورد تاریخچه هم‌تاریخ محاسبه می‌شوند؛
+  // فیلد زنده B1 ممکن است در روز تعطیل/پس از توقف به‌روزرسانی صفر یا قدیمی بماند.
+  const mainCurrent = mainLastHistory.pClosing;
+  const equalCurrent = equalLastHistory.pClosing;
+  const mainChange = indexReturnPercent(mainHistory, 1);
+  const equalChange = indexReturnPercent(equalHistory, 1);
   $('marketIndexMetrics').replaceChildren(
     metric('شاخص کل', fa(mainCurrent, 2), 'واحد'),
     metric('تغییر روزانه شاخص کل', formatPercent(mainChange)),
@@ -629,7 +660,19 @@ function renderMarketIndexData(mainRow, equalRow, mainHistory, equalHistory) {
   let stateType = 'warning';
   const bothUp = [mainIndicators, equalIndicators].every((item) => item.ma50 !== null && item.ma200 !== null && item.close > item.ma50 && item.close > item.ma200);
   const bothDown = [mainIndicators, equalIndicators].every((item) => item.ma50 !== null && item.ma200 !== null && item.close < item.ma50 && item.close < item.ma200);
-  if (bothUp) { marketState = 'ساختار روند دو شاخص هم‌راستا و بالای میانگین‌های ۵۰ و ۲۰۰ جلسه است.'; stateType = 'success'; }
+  if (bothUp) {
+    marketState = 'ساختار روند دو شاخص هم‌راستا و بالای میانگین‌های ۵۰ و ۲۰۰ جلسه است.';
+    const overbought = [mainIndicators, equalIndicators].filter((item) => item.rsi !== null && item.rsi >= 70);
+    if (overbought.length) {
+      const labels = [];
+      if (mainIndicators.rsi !== null && mainIndicators.rsi >= 70) labels.push(`شاخص کل RSI=${fa(mainIndicators.rsi, 1)}`);
+      if (equalIndicators.rsi !== null && equalIndicators.rsi >= 70) labels.push(`هم‌وزن RSI=${fa(equalIndicators.rsi, 1)}`);
+      marketState += ` هشدار کشیدگی مومنتوم/اشباع خرید: ${labels.join(' و ')}؛ این وضعیت به‌تنهایی سیگنال فروش نیست.`;
+      stateType = 'warning';
+    } else {
+      stateType = 'success';
+    }
+  }
   else if (bothDown) { marketState = 'ساختار روند دو شاخص هم‌راستا و پایین میانگین‌های ۵۰ و ۲۰۰ جلسه است.'; stateType = 'danger'; }
   else if (mainIndicators.ma200 === null || equalIndicators.ma200 === null) { marketState = 'برای تعیین هم‌راستایی بلندمدت، تاریخچه کافی برای میانگین ۲۰۰ جلسه در دسترس نیست.'; stateType = 'warning'; }
   else { marketState = 'وضعیت دو شاخص یکسان نیست؛ بازار در این طبقه‌بندی، مختلط یا انتقالی است.'; }
@@ -683,12 +726,22 @@ async function loadMarketOverview() {
     if (indexResult.commonCount < 61) warnings.push('برای مقایسه ۶۰ جلسه‌ای، تعداد روزهای مشترک کافی نیست.');
 
     let equities = [];
+    let breadth = null;
+    let archiveDiagnostics = null;
     try {
       const archive = await api(`/ClosingPrice/GetInstrmentsHistoryInDay/${snapshotDate}`);
-      equities = normalizeOrdinaryEquities(archive, snapshotDate);
-      if (!equities.length) warnings.push('داده آرشیو کل نمادها خالی بود؛ پهنای بازار و گردش سهام عادی محاسبه نشد.');
-      else {
-        const breadth = calculateMarketBreadth(equities);
+      const normalized = normalizeOrdinaryEquities(archive, snapshotDate);
+      equities = normalized.rows;
+      archiveDiagnostics = normalized.diagnostics;
+      if (!equities.length) {
+        warnings.push(`آرشیو روزانه برای محاسبه پهنای بازار به سهام عادی قابل‌استفاده تبدیل نشد (رکورد خام: ${fa(archiveDiagnostics.rawCount, 0)}؛ کد معتبر: ${fa(archiveDiagnostics.validCode, 0)}؛ شناسه ISIN سازگار: ${fa(archiveDiagnostics.validIsin, 0)}؛ تاریخ درخواستی میلادی: ${snapshotDate}). آمار صفر نمایش داده نمی‌شود.`);
+        $('marketBreadthMetrics').replaceChildren(
+          metric('نمادهای صعودی/نزولی', 'داده در دسترس نیست'),
+          metric('ارزش معاملات کل', 'داده در دسترس نیست'),
+          metric('حجم و تعداد معاملات', 'داده در دسترس نیست')
+        );
+      } else {
+        breadth = calculateMarketBreadth(equities);
         $('marketBreadthMetrics').replaceChildren(
           metric('نمادهای عادی دارای معامله', fa(breadth.total, 0), 'نماد'),
           metric('نمادهای صعودی', fa(breadth.advances, 0)),
@@ -699,12 +752,14 @@ async function loadMarketOverview() {
           metric('حجم نمادهای صعودی / نزولی', breadth.downVolume > 0 ? `${fa(breadth.upVolume / breadth.downVolume, 2)} برابر` : 'داده ناکافی'),
           metric('ارزش معاملات سهام عادی', toman(breadth.totalValue), 'تومان'),
           metric('حجم کل سهام عادی', fa(breadth.totalVolume, 0), 'سهم'),
+          metric('تعداد معاملات سهام عادی', fa(breadth.totalTrades, 0), 'معامله'),
           metric('تقسیم نمادها', `${fa(breadth.tse, 0)} بورس | ${fa(breadth.ifb, 0)} فرابورس`)
         );
         if (breadth.total < 100) warnings.push('تعداد نمادهای عادی قابل‌شناسایی کمتر از حد انتظار است؛ پوشش آرشیو باید بررسی شود.');
       }
     } catch (error) {
       warnings.push(`پهنای بازار دریافت نشد: ${error.message}`);
+      $('marketBreadthMetrics').replaceChildren(metric('پهنای بازار', 'داده در دسترس نیست'));
     }
 
     if (equities.length) {
@@ -734,22 +789,36 @@ async function loadMarketOverview() {
 
     const overviewObjects = settled.slice(2).map((item) => item.status === 'fulfilled'
       ? item.value?.marketOverview
-      : null).filter(Boolean);
-    if (overviewObjects.length) {
-      const turnover = overviewObjects.reduce((sum, item) => sum + number(item.marketActivityQTotCap), 0);
-      const volume = overviewObjects.reduce((sum, item) => sum + number(item.marketActivityQTotTran), 0);
-      const count = overviewObjects.reduce((sum, item) => sum + number(item.marketActivityZTotTran), 0);
-      const dates = overviewObjects.map((item) => item.marketActivityDEven).filter(Boolean);
-      const dateNote = dates.length ? ` | تاریخ فعالیت: ${dateText(Math.max(...dates))}` : '';
-      $('marketMeta').textContent = `آخرین تاریخ تاریخچه شاخص کل: ${dateText(indexResult.mainDate)} | هم‌وزن: ${dateText(indexResult.equalDate)}${dateNote}`;
+      : null).filter((item) => item && typeof item === 'object');
+    const readOverview = (item, key) => firstFinite(item, [key]);
+    const overviewRowsWithActivity = overviewObjects.filter((item) =>
+      ['marketActivityQTotCap', 'marketActivityQTotTran', 'marketActivityZTotTran']
+        .some((key) => (readOverview(item, key) ?? 0) > 0));
+    const dates = overviewObjects.map((item) => item.marketActivityDEven).filter(Boolean);
+    const dateNote = dates.length ? ` | تاریخ فعالیت: ${dateText(Math.max(...dates))}` : '';
+    $('marketMeta').textContent = `آخرین تاریخ تاریخچه شاخص کل: ${dateText(indexResult.mainDate)} | هم‌وزن: ${dateText(indexResult.equalDate)}${dateNote}`;
+    if (overviewRowsWithActivity.length) {
+      const turnover = overviewRowsWithActivity.reduce((sum, item) => sum + (readOverview(item, 'marketActivityQTotCap') ?? 0), 0);
+      const volume = overviewRowsWithActivity.reduce((sum, item) => sum + (readOverview(item, 'marketActivityQTotTran') ?? 0), 0);
+      const count = overviewRowsWithActivity.reduce((sum, item) => sum + (readOverview(item, 'marketActivityZTotTran') ?? 0), 0);
       $('marketBreadthMetrics').append(
         metric('ارزش معاملات کل بورس و فرابورس', toman(turnover), 'تومان'),
         metric('حجم معاملات کل بورس و فرابورس', fa(volume, 0), 'سهم'),
         metric('تعداد معاملات کل بورس و فرابورس', fa(count, 0), 'معامله')
       );
+    } else if (breadth && (breadth.totalValue > 0 || breadth.totalVolume > 0 || breadth.totalTrades > 0)) {
+      $('marketBreadthMetrics').append(
+        metric('ارزش معاملات سهام عادی (آرشیو روزانه)', toman(breadth.totalValue), 'تومان'),
+        metric('حجم معاملات سهام عادی (آرشیو روزانه)', fa(breadth.totalVolume, 0), 'سهم'),
+        metric('تعداد معاملات سهام عادی (آرشیو روزانه)', fa(breadth.totalTrades, 0), 'معامله')
+      );
+      warnings.push('خلاصه MarketOverview فاقد مقادیر معاملاتی معتبر بود؛ مقادیر سهام عادی از آرشیو روزانه محاسبه شدند و ممکن است اوراق/صندوق‌ها را شامل نشوند.');
     } else {
-      $('marketMeta').textContent = `آخرین تاریخ تاریخچه شاخص کل: ${dateText(indexResult.mainDate)} | هم‌وزن: ${dateText(indexResult.equalDate)}`;
-      warnings.push('خلاصه ارزش و حجم معاملات کل بازار از MarketOverview دریافت نشد؛ در صورت دسترسی، گردش سهام عادی جداگانه محاسبه شده است.');
+      $('marketBreadthMetrics').append(
+        metric('ارزش معاملات کل بازار', 'داده در دسترس نیست'),
+        metric('حجم و تعداد معاملات', 'داده در دسترس نیست')
+      );
+      warnings.push('MarketOverview مقدار معاملاتی معتبر نداد و آمار قابل‌محاسبه از آرشیو سهام عادی نیز در دسترس نیست؛ به‌جای صفر، داده ناموجود نمایش داده شد.');
     }
 
     $('marketWarnings').textContent = warnings.length
