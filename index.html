@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.0.3</title>
+  <title>Smart Trader AI v6.0.4</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -273,7 +273,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.0.3 | منبع: API عمومی TSETMC | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.0.4 | منبع: API عمومی TSETMC | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -413,6 +413,16 @@ function indexReturnPercent(history, sessions) {
   const current = number(history[history.length - 1].pClosing);
   const previous = number(history[history.length - 1 - sessions].pClosing);
   return current > 0 && previous > 0 ? (current / previous - 1) * 100 : null;
+}
+
+function indexDailyChangePercent(indexCatalogRow, history) {
+  // SelectedIndexes B1 publishes the exchange's daily percentage-change field.
+  // Prefer it when present; retain the B2 close-to-close calculation as fallback.
+  const catalogChange = firstFinite(indexCatalogRow, ['xVarIdxJRfV', 'percentageChange', 'changePercent']);
+  const historyChange = indexReturnPercent(history, 1);
+  if (catalogChange !== null && Math.abs(catalogChange) > 0.000001) return catalogChange;
+  if (historyChange !== null && Math.abs(historyChange) > 0.000001) return historyChange;
+  return catalogChange !== null ? catalogChange : historyChange;
 }
 
 function commonIndexHistory(mainHistory, equalHistory) {
@@ -558,6 +568,49 @@ function normalizeOrdinaryEquities(payload, targetDate) {
   return { rows, diagnostics };
 }
 
+function normalizeMarketWatchEquities(payload, targetDate) {
+  const raw = responseArray(payload, ['marketwatch']);
+  const rows = [];
+  const seen = new Set();
+  const diagnostics = {
+    rawCount: raw.length, validCode: 0, commonStockType: 0,
+    dateMatched: 0, dateMissing: 0, targetDate: String(targetDate)
+  };
+  raw.forEach((row) => {
+    if (!row || typeof row !== 'object') return;
+    const code = String(row.insCode ?? row.inscode ?? '');
+    if (!/^\d{8,20}$/.test(code) || seen.has(code)) return;
+    diagnostics.validCode += 1;
+    // yVal=300 denotes ordinary shares; rights, fund units, debt and derivatives are excluded.
+    if (Number(row.yVal) !== 300) return;
+    diagnostics.commonStockType += 1;
+    const flow = Number(row.flow);
+    if (![0, 1, 2, 4, 19].includes(flow)) return;
+    const rawDate = row.dEven ?? row.DEven ?? row.date;
+    const rowDate = rawDate == null ? '' : String(rawDate);
+    if (!/^\d{8}$/.test(rowDate)) {
+      diagnostics.dateMissing += 1;
+      return;
+    }
+    if (rowDate !== String(targetDate)) return;
+    diagnostics.dateMatched += 1;
+    const close = firstFinite(row, ['pClosing', 'pc', 'close']);
+    const previous = firstFinite(row, ['py', 'priceYesterday', 'yesterdayPrice']);
+    const trades = firstFinite(row, ['zTotTran', 'ztt', 'ztd', 'tradeCount']);
+    const volume = firstFinite(row, ['qTotTran5J', 'qtj', 'tradeVolume', 'volume']);
+    const value = firstFinite(row, ['qTotCap', 'qtc', 'tradeValue', 'volumeValue']);
+    if (!(close > 0) || !(previous > 0) || !(trades > 0)) return;
+    seen.add(code);
+    rows.push({
+      insCode: code,
+      market: flow === 1 ? 'بورس' : (flow === 2 || flow === 4 ? 'فرابورس' : 'نامشخص'),
+      close, previous, volume: volume ?? 0, value: value ?? 0,
+      trades, change: close - previous
+    });
+  });
+  return { rows, diagnostics };
+}
+
 function calculateMarketBreadth(equities) {
   const stats = {
     total: equities.length, advances: 0, declines: 0, unchanged: 0,
@@ -570,7 +623,7 @@ function calculateMarketBreadth(equities) {
     stats.totalVolume += row.volume;
     stats.totalValue += row.value;
     stats.totalTrades += number(row.trades);
-    if (row.market === 'بورس') stats.tse += 1; else stats.ifb += 1;
+    if (row.market === 'بورس') stats.tse += 1; else if (row.market === 'فرابورس') stats.ifb += 1;
     if (row.change > 0) {
       stats.advances += 1; stats.upVolume += row.volume; stats.upValue += row.value;
     } else if (row.change < 0) {
@@ -626,8 +679,8 @@ function renderMarketIndexData(mainRow, equalRow, mainHistory, equalHistory) {
   // فیلد زنده B1 ممکن است در روز تعطیل/پس از توقف به‌روزرسانی صفر یا قدیمی بماند.
   const mainCurrent = mainLastHistory.pClosing;
   const equalCurrent = equalLastHistory.pClosing;
-  const mainChange = indexReturnPercent(mainHistory, 1);
-  const equalChange = indexReturnPercent(equalHistory, 1);
+  const mainChange = indexDailyChangePercent(mainRow, mainHistory);
+  const equalChange = indexDailyChangePercent(equalRow, equalHistory);
   $('marketIndexMetrics').replaceChildren(
     metric('شاخص کل', fa(mainCurrent, 2), 'واحد'),
     metric('تغییر روزانه شاخص کل', formatPercent(mainChange)),
@@ -725,68 +778,6 @@ async function loadMarketOverview() {
     if (indexResult.mainDate !== indexResult.equalDate) warnings.push('تاریخ آخرین داده شاخص کل و هم‌وزن یکسان نیست؛ مقایسه نسبی با روز مشترک انجام شده است.');
     if (indexResult.commonCount < 61) warnings.push('برای مقایسه ۶۰ جلسه‌ای، تعداد روزهای مشترک کافی نیست.');
 
-    let equities = [];
-    let breadth = null;
-    let archiveDiagnostics = null;
-    try {
-      const archive = await api(`/ClosingPrice/GetInstrmentsHistoryInDay/${snapshotDate}`);
-      const normalized = normalizeOrdinaryEquities(archive, snapshotDate);
-      equities = normalized.rows;
-      archiveDiagnostics = normalized.diagnostics;
-      if (!equities.length) {
-        warnings.push(`آرشیو روزانه برای محاسبه پهنای بازار به سهام عادی قابل‌استفاده تبدیل نشد (رکورد خام: ${fa(archiveDiagnostics.rawCount, 0)}؛ کد معتبر: ${fa(archiveDiagnostics.validCode, 0)}؛ شناسه ISIN سازگار: ${fa(archiveDiagnostics.validIsin, 0)}؛ تاریخ درخواستی میلادی: ${snapshotDate}). آمار صفر نمایش داده نمی‌شود.`);
-        $('marketBreadthMetrics').replaceChildren(
-          metric('نمادهای صعودی/نزولی', 'داده در دسترس نیست'),
-          metric('ارزش معاملات کل', 'داده در دسترس نیست'),
-          metric('حجم و تعداد معاملات', 'داده در دسترس نیست')
-        );
-      } else {
-        breadth = calculateMarketBreadth(equities);
-        $('marketBreadthMetrics').replaceChildren(
-          metric('نمادهای عادی دارای معامله', fa(breadth.total, 0), 'نماد'),
-          metric('نمادهای صعودی', fa(breadth.advances, 0)),
-          metric('نمادهای نزولی', fa(breadth.declines, 0)),
-          metric('بدون تغییر', fa(breadth.unchanged, 0)),
-          metric('نسبت صعودی به نزولی', breadth.adRatio === null ? 'نامشخص' : `${fa(breadth.adRatio, 2)} برابر`),
-          metric('درصد نمادهای صعودی', formatPercent(breadth.advanceShare)),
-          metric('حجم نمادهای صعودی / نزولی', breadth.downVolume > 0 ? `${fa(breadth.upVolume / breadth.downVolume, 2)} برابر` : 'داده ناکافی'),
-          metric('ارزش معاملات سهام عادی', toman(breadth.totalValue), 'تومان'),
-          metric('حجم کل سهام عادی', fa(breadth.totalVolume, 0), 'سهم'),
-          metric('تعداد معاملات سهام عادی', fa(breadth.totalTrades, 0), 'معامله'),
-          metric('تقسیم نمادها', `${fa(breadth.tse, 0)} بورس | ${fa(breadth.ifb, 0)} فرابورس`)
-        );
-        if (breadth.total < 100) warnings.push('تعداد نمادهای عادی قابل‌شناسایی کمتر از حد انتظار است؛ پوشش آرشیو باید بررسی شود.');
-      }
-    } catch (error) {
-      warnings.push(`پهنای بازار دریافت نشد: ${error.message}`);
-      $('marketBreadthMetrics').replaceChildren(metric('پهنای بازار', 'داده در دسترس نیست'));
-    }
-
-    if (equities.length) {
-      try {
-        const flowPayload = await api('/ClientType/GetClientTypeAll');
-        const flows = calculateMarketInvestorFlow(flowPayload, equities, snapshotDate);
-        if (flows.individualValue !== null) {
-          $('marketFlowMetrics').append(
-            metric('خالص خرید حقیقی سهام', toman(flows.individualValue), 'تومان'),
-            metric('خالص خرید حقوقی سهام', flows.legalValue === null ? 'داده ناکافی' : toman(flows.legalValue), 'تومان'),
-            metric('پوشش تطبیق داده حقیقی/حقوقی', formatPercent(flows.coverage))
-          );
-        } else if (flows.individualVolume !== null) {
-          $('marketFlowMetrics').append(
-            metric('خالص حجم حقیقی سهام', fa(flows.individualVolume, 0), 'سهم'),
-            metric('خالص حجم حقوقی سهام', flows.legalVolume === null ? 'داده ناکافی' : fa(flows.legalVolume, 0), 'سهم'),
-            metric('پوشش تطبیق داده حقیقی/حقوقی', formatPercent(flows.coverage))
-          );
-          warnings.push('مقادیر ارزش خرید حقیقی/حقوقی در پاسخ گروهی موجود نبود؛ فقط خالص حجم نمایش داده شد.');
-        } else {
-          warnings.push(`پوشش داده حقیقی/حقوقی برای محاسبه خالص جریان کافی نیست (${fa(flows.coverage, 1)}٪).`);
-        }
-      } catch (error) {
-        warnings.push(`جریان حقیقی/حقوقی کل بازار دریافت نشد: ${error.message}`);
-      }
-    }
-
     const overviewObjects = settled.slice(2).map((item) => item.status === 'fulfilled'
       ? item.value?.marketOverview
       : null).filter((item) => item && typeof item === 'object');
@@ -797,6 +788,98 @@ async function loadMarketOverview() {
     const dates = overviewObjects.map((item) => item.marketActivityDEven).filter(Boolean);
     const dateNote = dates.length ? ` | تاریخ فعالیت: ${dateText(Math.max(...dates))}` : '';
     $('marketMeta').textContent = `آخرین تاریخ تاریخچه شاخص کل: ${dateText(indexResult.mainDate)} | هم‌وزن: ${dateText(indexResult.equalDate)}${dateNote}`;
+
+    // Primary whole-market feed: the current TSETMC MarketWatch includes yVal,
+    // flow, pClosing, previous close and turnover for each instrument.
+    let equities = [];
+    let marketFeedSource = '';
+    let marketFeedDiagnostics = null;
+    try {
+      const marketWatchPath = '/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&paperTypes%5B0%5D=1&paperTypes%5B1%5D=2&paperTypes%5B2%5D=3&paperTypes%5B3%5D=4&paperTypes%5B4%5D=5&paperTypes%5B5%5D=6&paperTypes%5B6%5D=7&paperTypes%5B7%5D=8&paperTypes%5B8%5D=9&showTraded=false&withBestLimits=false&hEven=0&RefID=0';
+      const watchPayload = await api(marketWatchPath);
+      const watchNormalized = normalizeMarketWatchEquities(watchPayload, snapshotDate);
+      marketFeedDiagnostics = watchNormalized.diagnostics;
+      if (watchNormalized.rows.length >= 100) {
+        equities = watchNormalized.rows;
+        marketFeedSource = 'دیده‌بان بازار TSETMC';
+        if (watchNormalized.dateMissing > 0) warnings.push('بخشی از ردیف‌های دیده‌بان تاریخ قابل‌تطبیق نداشتند؛ فقط ردیف‌های تاریخ‌دار هم‌روز در محاسبه وارد شدند.');
+      } else {
+        warnings.push(`فید دیده‌بان بازار برای محاسبه پهنا کافی نبود (خام: ${fa(watchNormalized.diagnostics.rawCount, 0)}؛ کد معتبر: ${fa(watchNormalized.diagnostics.validCode, 0)}؛ سهام عادی: ${fa(watchNormalized.diagnostics.commonStockType, 0)}؛ هم‌تاریخ و قابل‌محاسبه: ${fa(watchNormalized.rows.length, 0)}).`);
+      }
+    } catch (error) {
+      warnings.push(`دریافت دیده‌بان بازار ناموفق بود: ${error.message}`);
+    }
+
+    // Fallback for historical snapshots when the market-watch feed is unavailable.
+    if (!equities.length) {
+      try {
+        const archive = await api(`/ClosingPrice/GetInstrmentsHistoryInDay/${snapshotDate}`);
+        const normalized = normalizeOrdinaryEquities(archive, snapshotDate);
+        equities = normalized.rows;
+        if (!equities.length) {
+          warnings.push(`آرشیو تاریخی هم سهام عادی قابل‌استفاده نداد (رکورد خام: ${fa(normalized.diagnostics.rawCount, 0)}؛ کد معتبر: ${fa(normalized.diagnostics.validCode, 0)}؛ ISIN سازگار: ${fa(normalized.diagnostics.validIsin, 0)}؛ تاریخ میلادی: ${snapshotDate}).`);
+        } else {
+          marketFeedSource = 'آرشیو تاریخی TSETMC';
+        }
+      } catch (error) {
+        warnings.push(`آرشیو تاریخی دریافت نشد: ${error.message}`);
+      }
+    }
+
+    let breadth = null;
+    if (equities.length) {
+      breadth = calculateMarketBreadth(equities);
+      $('marketBreadthMetrics').replaceChildren(
+        metric('منبع و تعداد سهام عادی', `${marketFeedSource} | ${fa(breadth.total, 0)}`),
+        metric('نمادهای صعودی', fa(breadth.advances, 0)),
+        metric('نمادهای نزولی', fa(breadth.declines, 0)),
+        metric('بدون تغییر', fa(breadth.unchanged, 0)),
+        metric('نسبت صعودی به نزولی', breadth.adRatio === null ? 'نامشخص' : `${fa(breadth.adRatio, 2)} برابر`),
+        metric('درصد نمادهای صعودی', formatPercent(breadth.advanceShare)),
+        metric('حجم صعودی / نزولی', breadth.downVolume > 0 ? `${fa(breadth.upVolume / breadth.downVolume, 2)} برابر` : 'داده ناکافی'),
+        metric('ارزش معاملات سهام عادی', toman(breadth.totalValue), 'تومان'),
+        metric('حجم کل سهام عادی', fa(breadth.totalVolume, 0), 'سهم'),
+        metric('تعداد معاملات سهام عادی', fa(breadth.totalTrades, 0), 'معامله'),
+        metric('تقسیم بازار', `${fa(breadth.tse, 0)} بورس | ${fa(breadth.ifb, 0)} فرابورس`)
+      );
+      if (breadth.total < 100) warnings.push('تعداد سهام عادی قابل‌محاسبه کمتر از حد انتظار است؛ پوشش داده باید بررسی شود.');
+    } else {
+      $('marketBreadthMetrics').replaceChildren(
+        metric('نمادهای صعودی/نزولی', 'داده در دسترس نیست'),
+        metric('ارزش معاملات سهام عادی', 'داده در دسترس نیست'),
+        metric('حجم و تعداد معاملات سهام عادی', 'داده در دسترس نیست')
+      );
+    }
+
+    if (equities.length) {
+      try {
+        const flowPayload = await api('/ClientType/GetClientTypeAll');
+        const flows = calculateMarketInvestorFlow(flowPayload, equities, snapshotDate);
+        if (flows.individualValue !== null) {
+          $('marketFlowMetrics').replaceChildren(
+            metric('خالص خرید حقیقی سهام', toman(flows.individualValue), 'تومان'),
+            metric('خالص خرید حقوقی سهام', flows.legalValue === null ? 'داده ناکافی' : toman(flows.legalValue), 'تومان'),
+            metric('پوشش تطبیق حقیقی/حقوقی', formatPercent(flows.coverage))
+          );
+        } else if (flows.individualVolume !== null) {
+          $('marketFlowMetrics').replaceChildren(
+            metric('خالص حجم حقیقی سهام', fa(flows.individualVolume, 0), 'سهم'),
+            metric('خالص حجم حقوقی سهام', flows.legalVolume === null ? 'داده ناکافی' : fa(flows.legalVolume, 0), 'سهم'),
+            metric('پوشش تطبیق حقیقی/حقوقی', formatPercent(flows.coverage))
+          );
+          warnings.push('API گروهی حقیقی/حقوقی ارزش خرید و فروش را ارائه نکرد؛ فقط خالص حجم قابل‌نمایش بود.');
+        } else {
+          warnings.push(`پوشش داده حقیقی/حقوقی برای محاسبه خالص جریان کافی نیست (${fa(flows.coverage, 1)}٪؛ ${fa(flows.matched, 0)} از ${fa(flows.total, 0)} نماد).`);
+        }
+      } catch (error) {
+        warnings.push(`جریان حقیقی/حقوقی کل بازار دریافت نشد: ${error.message}`);
+      }
+    } else {
+      $('marketFlowMetrics').replaceChildren(metric('جریان حقیقی/حقوقی بازار', 'به‌دلیل نبود آرشیو قابل‌تطبیق، قابل‌محاسبه نیست'));
+    }
+
+    // MarketOverview can be empty; if so, use the ordinary-share sums above
+    // and label them accurately rather than showing them as total market values.
     if (overviewRowsWithActivity.length) {
       const turnover = overviewRowsWithActivity.reduce((sum, item) => sum + (readOverview(item, 'marketActivityQTotCap') ?? 0), 0);
       const volume = overviewRowsWithActivity.reduce((sum, item) => sum + (readOverview(item, 'marketActivityQTotTran') ?? 0), 0);
@@ -806,19 +889,10 @@ async function loadMarketOverview() {
         metric('حجم معاملات کل بورس و فرابورس', fa(volume, 0), 'سهم'),
         metric('تعداد معاملات کل بورس و فرابورس', fa(count, 0), 'معامله')
       );
-    } else if (breadth && (breadth.totalValue > 0 || breadth.totalVolume > 0 || breadth.totalTrades > 0)) {
-      $('marketBreadthMetrics').append(
-        metric('ارزش معاملات سهام عادی (آرشیو روزانه)', toman(breadth.totalValue), 'تومان'),
-        metric('حجم معاملات سهام عادی (آرشیو روزانه)', fa(breadth.totalVolume, 0), 'سهم'),
-        metric('تعداد معاملات سهام عادی (آرشیو روزانه)', fa(breadth.totalTrades, 0), 'معامله')
-      );
-      warnings.push('خلاصه MarketOverview فاقد مقادیر معاملاتی معتبر بود؛ مقادیر سهام عادی از آرشیو روزانه محاسبه شدند و ممکن است اوراق/صندوق‌ها را شامل نشوند.');
+    } else if (!breadth || !(breadth.totalValue > 0 || breadth.totalVolume > 0 || breadth.totalTrades > 0)) {
+      warnings.push('خلاصه معاملات کل بازار و جمع معاملات سهام عادی هر دو در دسترس نبودند؛ مقادیر ناموجود نمایش داده شدند.');
     } else {
-      $('marketBreadthMetrics').append(
-        metric('ارزش معاملات کل بازار', 'داده در دسترس نیست'),
-        metric('حجم و تعداد معاملات', 'داده در دسترس نیست')
-      );
-      warnings.push('MarketOverview مقدار معاملاتی معتبر نداد و آمار قابل‌محاسبه از آرشیو سهام عادی نیز در دسترس نیست؛ به‌جای صفر، داده ناموجود نمایش داده شد.');
+      warnings.push('خلاصه کل بورس و فرابورس در دسترس نبود؛ فقط جمع معاملات سهام عادی نمایش داده شد و صندوق‌ها/اوراق را پوشش نمی‌دهد.');
     }
 
     $('marketWarnings').textContent = warnings.length
