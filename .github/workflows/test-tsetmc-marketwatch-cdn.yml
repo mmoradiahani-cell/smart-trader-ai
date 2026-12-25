@@ -1,0 +1,35 @@
+name: TSETMC CDN MarketWatch Connection Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-marketwatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Fetch and validate TSETMC CDN market watch
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+
+          const url = new URL('https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch');
+          url.searchParams.set('market', '0');
+          url.searchParams.set('industrialGroup', '');
+          for (let i = 0; i <= 8; i++) url.searchParams.set(`paperTypes[${i}]`, String(i + 1));
+          url.searchParams.set('showTraded', 'false');
+          url.searchParams.set('withBestLimits', 'false');
+          url.searchParams.set('hEven', '0');
+          url.searchParams.set('RefID', '0');
+
+          const number = (value) => {
+            if (value === null || value === undefined || value === '') return null;
+            const n = Number(String(value).replaceAll(',', '').trim());
+            return Number.isFinite(n) ? n : null;
+          };
+
+          async function main() {
