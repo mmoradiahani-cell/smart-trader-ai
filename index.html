@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v4</title>
+  <title>Smart Trader AI v5</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -193,7 +193,7 @@
     <section class="card">
       <h2>۷. نمودار روزانه قیمت</h2>
       <canvas id="priceChart" aria-label="نمودار روزانه قیمت"></canvas>
-      <p class="muted">خط سفید: قیمت پایانی | خط آبی: میانگین ۲۰ روزه | خط زرد: میانگین ۵۰ روزه</p>
+      <p class="muted">خط سفید: قیمت پایانی | خط آبی: میانگین ۲۰ روزه | خط زرد: میانگین ۵۰ روزه | نقاط و خط‌چین: اجزای الگو و خط گردن</p>
     </section>
 
     <section class="card">
@@ -204,7 +204,7 @@
 
     <section class="card">
       <h2>۹. بررسی الگوهای کلاسیک نمودار</h2>
-      <p class="muted">شناسایی اولیه الگوریتمی است؛ نتیجه باید با چارت، خط گردن، شکست و حجم تأیید شود.</p>
+      <p class="muted">نقاط چرخش پس از دو جلسه تأیید می‌شوند. الگو تا پیش از شکست خط گردن فقط نامزد ساختاری است؛ شکست قیمت باید با حجم معاملات مقایسه شود. آستانه حجم ۱٫۳ برابر در این نسخه آزمایشی است و هنوز با داده‌های بورس تهران کالیبره نشده است.</p>
       <div id="patternStatus" class="status">در انتظار تحلیل</div>
       <div id="patternResults"></div>
     </section>
@@ -254,7 +254,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v4.1 | منبع: API عمومی TSETMC | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v5 | منبع: API عمومی TSETMC | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -267,6 +267,7 @@ const $ = (id) => document.getElementById(id);
 let watchList = loadWatchList();
 let currentHistory = [];
 let currentIndicators = null;
+let currentPatterns = [];
 let currentSelectedCode = '';
 
 function loadWatchList() {
@@ -578,6 +579,7 @@ async function loadStock(item) {
   currentSelectedCode = instrumentCode;
   currentHistory = [];
   currentIndicators = null;
+  currentPatterns = [];
   $('stockPanel').classList.remove('hidden');
   $('stockPanel').scrollIntoView({ behavior: 'smooth' });
   $('stockName').textContent = item.lVal18AFC || item.lVal30 || 'نماد';
@@ -635,10 +637,10 @@ async function loadStock(item) {
     const indicators = calculateIndicators(prices);
     currentIndicators = indicators;
     showTechnical(indicators);
-    drawPriceChart(prices, indicators);
+    currentPatterns = detectPatterns(prices);
+    drawPriceChart(prices, indicators, currentPatterns);
     drawVolumeChart(prices);
     renderVolumeMetrics(prices);
-    detectPatterns(prices);
   } catch (error) {
     $('stockMeta').textContent = `خطا: ${error.message}`;
     setStatus('smartSignal', `تحلیل پول هوشمند کامل نشد: ${error.message}`, 'danger');
@@ -964,7 +966,7 @@ function showTechnical(indicators) {
   $('technicalSummary').textContent = comments.join(' ');
 }
 
-function drawPriceChart(prices, indicators) {
+function drawPriceChart(prices, indicators, patterns = currentPatterns) {
   const canvas = $('priceChart');
   const bounds = canvas.getBoundingClientRect();
   const ratio = window.devicePixelRatio || 1;
@@ -977,13 +979,21 @@ function drawPriceChart(prices, indicators) {
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   const left = 48;
   const right = 10;
-  const top = 15;
+  const top = 18;
   const bottom = 28;
   const plotWidth = width - left - right;
   const plotHeight = height - top - bottom;
   const closes = prices.map((row) => number(row.pClosing));
-  const maximum = Math.max(...closes);
-  const minimum = Math.min(...closes);
+  const chartValues = prices.flatMap((row) => [number(row.priceMax), number(row.priceMin), number(row.pClosing)]);
+  (patterns || []).slice(0, 3).forEach((pattern) => {
+    (pattern.pivots || []).forEach((point) => chartValues.push(point.value));
+    [pattern.neckline, pattern.upperLine, pattern.lowerLine].filter(Boolean).forEach((line) => {
+      chartValues.push(lineAt(line, Math.max(0, pattern.startIndex)));
+      chartValues.push(lineAt(line, pattern.endIndex));
+    });
+  });
+  const maximum = Math.max(...chartValues.filter((value) => value > 0));
+  const minimum = Math.min(...chartValues.filter((value) => value > 0));
   const range = maximum - minimum || 1;
   const x = (index) => left + (index / Math.max(1, closes.length - 1)) * plotWidth;
   const y = (value) => top + ((maximum - value) / range) * plotHeight;
@@ -1008,7 +1018,7 @@ function drawPriceChart(prices, indicators) {
     context.lineWidth = 1.5;
     let started = false;
     values.forEach((value, index) => {
-      if (value === null || value === undefined) return;
+      if (value === null || value === undefined || !Number.isFinite(value)) return;
       if (!started) {
         context.moveTo(x(index), y(value));
         started = true;
@@ -1022,11 +1032,59 @@ function drawPriceChart(prices, indicators) {
   drawLine(closes, '#f0f4fa');
   drawLine(indicators.ma20Series, '#46a6ff');
   drawLine(indicators.ma50Series, '#f3c653');
+
+  // نمایش حداکثر سه ساختار جدیدتر برای جلوگیری از شلوغی نمودار
+  (patterns || []).slice(0, 3).forEach((pattern) => {
+    const linesToDraw = [];
+    if (pattern.upperLine) linesToDraw.push({ line: pattern.upperLine, color: '#ffb36b' });
+    if (pattern.lowerLine) linesToDraw.push({ line: pattern.lowerLine, color: '#74d7ff' });
+    if (pattern.neckline && !pattern.upperLine && !pattern.lowerLine) {
+      linesToDraw.push({ line: pattern.neckline, color: pattern.direction === 'bearish' ? '#ff8585' : '#77e0a1' });
+    }
+    linesToDraw.forEach(({ line, color }) => {
+      context.save();
+      context.strokeStyle = color;
+      context.lineWidth = 1.8;
+      context.setLineDash([6, 4]);
+      context.beginPath();
+      context.moveTo(x(pattern.startIndex), y(lineAt(line, pattern.startIndex)));
+      context.lineTo(x(pattern.endIndex), y(lineAt(line, pattern.endIndex)));
+      context.stroke();
+      context.restore();
+    });
+
+    (pattern.pivots || []).forEach((point) => {
+      const px = x(point.index);
+      const py = y(point.value);
+      context.beginPath();
+      context.fillStyle = point.type === 'high' ? '#ffb36b' : '#74d7ff';
+      context.arc(px, py, 3.5, 0, Math.PI * 2);
+      context.fill();
+      if (point.label) {
+        context.fillStyle = '#ffffff';
+        context.font = 'bold 10px Tahoma';
+        context.fillText(point.label, px + 4, py - 6);
+      }
+    });
+
+    if (Number.isInteger(pattern.breakIndex)) {
+      const point = prices[pattern.breakIndex];
+      if (point) {
+        const py = y(number(point.pClosing));
+        context.beginPath();
+        context.strokeStyle = '#f3c653';
+        context.lineWidth = 2;
+        context.arc(x(pattern.breakIndex), py, 5, 0, Math.PI * 2);
+        context.stroke();
+      }
+    }
+  });
+
   context.fillStyle = '#aab8ca';
+  context.font = '10px Tahoma';
   context.fillText(dateText(prices[0].dEven), left, height - 7);
   context.fillText(dateText(prices[prices.length - 1].dEven), width - 105, height - 7);
 }
-
 function drawVolumeChart(prices) {
   const canvas = $('volumeChart');
   const bounds = canvas.getBoundingClientRect();
@@ -1075,21 +1133,95 @@ function drawVolumeChart(prices) {
   context.stroke();
 }
 
-function findPivots(data, field, type, radius = 2) {
-  const pivots = [];
-  for (let index = radius; index < data.length - radius; index += 1) {
-    const value = number(data[index][field]);
-    let isPivot = true;
-    for (let offset = index - radius; offset <= index + radius; offset += 1) {
-      if (offset === index) continue;
-      const other = number(data[offset][field]);
-      if ((type === 'high' && other > value) || (type === 'low' && other < value)) {
-        isPivot = false;
-        break;
-      }
+function calculateAtrSeries(data, period = 14) {
+  const ranges = data.map((row, index) => {
+    const high = number(row.priceMax);
+    const low = number(row.priceMin);
+    const previousClose = index > 0 ? number(data[index - 1].pClosing) : number(row.pClosing);
+    return Math.max(high - low, Math.abs(high - previousClose), Math.abs(low - previousClose));
+  });
+  return ranges.map((_, index) => {
+    const window = ranges.slice(Math.max(0, index - period + 1), index + 1);
+    return average(window);
+  });
+}
+
+function smoothTypicalPrice(data, radius = 2) {
+  const typical = data.map((row) => {
+    const high = number(row.priceMax);
+    const low = number(row.priceMin);
+    const close = number(row.pClosing);
+    return (high + low + close) / 3;
+  });
+  // هموارسازی فقط با داده‌های همان روز و روزهای گذشته انجام می‌شود؛ آینده وارد محاسبه نمی‌شود.
+  return typical.map((_, index) => {
+    let weighted = 0;
+    let weights = 0;
+    for (let offset = 0; offset <= radius; offset += 1) {
+      const sourceIndex = index - offset;
+      if (sourceIndex < 0) continue;
+      const weight = radius + 1 - offset;
+      weighted += typical[sourceIndex] * weight;
+      weights += weight;
     }
-    if (isPivot) pivots.push({ index, value });
+    return weights ? weighted / weights : typical[index];
+  });
+}
+
+function buildTurningPoints(data, atrSeries, lookback = 140) {
+  const smoothed = smoothTypicalPrice(data, 2);
+  const start = Math.max(0, data.length - lookback);
+  const candidates = [];
+  const radius = 2;
+
+  // نقطه چرخش تنها پس از مشاهده دو جلسه بعدی ثبت می‌شود؛ از نقطه‌ی ناتمام استفاده نمی‌کنیم.
+  for (let index = Math.max(start + radius, radius); index < data.length - radius; index += 1) {
+    const value = smoothed[index];
+    const neighbours = [];
+    for (let offset = index - radius; offset <= index + radius; offset += 1) {
+      if (offset !== index) neighbours.push(smoothed[offset]);
+    }
+    const isHigh = value >= Math.max(...neighbours) && value > smoothed[index - 1] && value >= smoothed[index + 1];
+    const isLow = value <= Math.min(...neighbours) && value < smoothed[index - 1] && value <= smoothed[index + 1];
+    if (isHigh || isLow) {
+      // هموارسازی دنباله‌دار می‌تواند محل قله/کف را کمی عقب بیندازد؛ اکسترمم خام را در پنجره گذشته پیدا می‌کنیم.
+      let pivotIndex = index;
+      for (let candidateIndex = Math.max(start, index - radius); candidateIndex <= index; candidateIndex += 1) {
+        if (isHigh && number(data[candidateIndex].priceMax) > number(data[pivotIndex].priceMax)) pivotIndex = candidateIndex;
+        if (isLow && number(data[candidateIndex].priceMin) < number(data[pivotIndex].priceMin)) pivotIndex = candidateIndex;
+      }
+      candidates.push({
+        index: pivotIndex,
+        confirmedAt: index + radius,
+        type: isHigh ? 'high' : 'low',
+        value: isHigh ? number(data[pivotIndex].priceMax) : number(data[pivotIndex].priceMin),
+        atr: atrSeries[pivotIndex]
+      });
+    }
   }
+
+  // نقاط هم‌نوع پشت سر هم ادغام می‌شوند و نوسان‌های کوچک‌تر از آستانه ATR حذف می‌شوند.
+  const pivots = [];
+  candidates.forEach((candidate) => {
+    const last = pivots[pivots.length - 1];
+    if (!last) {
+      pivots.push(candidate);
+      return;
+    }
+    if (last.type === candidate.type) {
+      const moreExtreme = candidate.type === 'high'
+        ? candidate.value > last.value
+        : candidate.value < last.value;
+      if (moreExtreme) pivots[pivots.length - 1] = candidate;
+      return;
+    }
+    const reference = (Math.abs(last.value) + Math.abs(candidate.value)) / 2;
+    const volatility = average([number(last.atr), number(candidate.atr)]);
+    const minimumSwing = Math.max(volatility * 0.85, reference * 0.005);
+    if (candidate.index - last.index >= 3 && Math.abs(candidate.value - last.value) >= minimumSwing) {
+      pivots.push(candidate);
+    }
+  });
   return pivots;
 }
 
@@ -1111,140 +1243,392 @@ function lineAt(line, index) {
   return line.slope * index + line.intercept;
 }
 
+function priorVolumeRatio(data, index) {
+  const volumes = data.slice(Math.max(0, index - 20), index)
+    .map((row) => number(row.qTotTran5J))
+    .filter((value) => value > 0);
+  if (volumes.length < 10) return null;
+  const baseline = average(volumes);
+  return baseline > 0 ? number(data[index].qTotTran5J) / baseline : null;
+}
+
+function evaluateNecklineBreak(data, atrSeries, lastPivotConfirmIndex, neckline, direction) {
+  const latestIndex = data.length - 1;
+  let breakIndex = null;
+  for (let index = lastPivotConfirmIndex + 1; index <= latestIndex; index += 1) {
+    const level = lineAt(neckline, index);
+    const close = number(data[index].pClosing);
+    const atr = number(atrSeries[index]) || close * 0.01;
+    const buffer = Math.max(atr * 0.15, level * 0.0005);
+    const crossed = direction === 'bearish' ? close < level - buffer : close > level + buffer;
+    if (crossed) {
+      breakIndex = index;
+      break;
+    }
+  }
+
+  if (breakIndex === null) {
+    return { status: 'ساختار تشکیل شده؛ منتظر شکست خط گردن', breakIndex: null, volumeRatio: null, volumeConfirmed: false };
+  }
+
+  const volumeRatio = priorVolumeRatio(data, breakIndex);
+  const latestClose = number(data[latestIndex].pClosing);
+  const latestLevel = lineAt(neckline, latestIndex);
+  const latestAtr = number(atrSeries[latestIndex]) || latestClose * 0.01;
+  const latestBuffer = Math.max(latestAtr * 0.15, latestLevel * 0.0005);
+  const stillBeyond = direction === 'bearish'
+    ? latestClose < latestLevel - latestBuffer
+    : latestClose > latestLevel + latestBuffer;
+  const volumeStrong = volumeRatio !== null && volumeRatio >= 1.3;
+
+  if (!stillBeyond) {
+    return {
+      status: 'شکست اولیه رخ داد اما قیمت به داخل ساختار برگشت؛ شکست ناموفق',
+      breakIndex,
+      volumeRatio,
+      volumeConfirmed: false
+    };
+  }
+  return {
+    status: volumeStrong ? 'شکست خط گردن با حجم بالاتر از معیار تأیید شد' : 'شکست قیمت دیده شد؛ تأیید حجم کافی نیست',
+    breakIndex,
+    volumeRatio,
+    volumeConfirmed: volumeStrong
+  };
+}
+
+function priorTrendIsValid(data, index, direction, atrSeries) {
+  const lookbackIndex = Math.max(0, index - 15);
+  if (index - lookbackIndex < 10) return true;
+  const priorClose = number(data[lookbackIndex].pClosing);
+  const pivotPrice = direction === 'bearish'
+    ? number(data[index].priceMax)
+    : number(data[index].priceMin);
+  const atr = number(atrSeries[index]) || pivotPrice * 0.01;
+  const requiredMove = Math.max(atr * 1.0, priorClose * 0.02);
+  return direction === 'bearish'
+    ? pivotPrice - priorClose >= requiredMove
+    : priorClose - pivotPrice >= requiredMove;
+}
+
+function makePattern(data, atrSeries, name, direction, pivots, neckline, startIndex, endIndex, geometryScore, extra = {}) {
+  const lastPivot = pivots[pivots.length - 1];
+  const breakout = evaluateNecklineBreak(data, atrSeries, lastPivot.confirmedAt ?? lastPivot.index + 2, neckline, direction);
+  const labeledPivots = pivots.map((point, index) => ({
+    ...point,
+    label: point.label || `P${index + 1}`
+  }));
+  const volumeText = breakout.volumeRatio === null
+    ? 'حجم شکست هنوز قابل ارزیابی نیست.'
+    : `حجم روز شکست ${fa(breakout.volumeRatio, 2)} برابر میانگین ۲۰ جلسه قبل است؛ آستانه ۱٫۳ برابر فعلاً آزمایشی است.`;
+  return {
+    name,
+    direction,
+    pivots: labeledPivots,
+    neckline,
+    startIndex,
+    endIndex,
+    score: Math.round(clamp(geometryScore, 0, 100)),
+    status: breakout.status,
+    breakIndex: breakout.breakIndex,
+    volumeRatio: breakout.volumeRatio,
+    volumeConfirmed: breakout.volumeConfirmed,
+    ...extra,
+    description: `${breakout.status}. امتیاز تناسب هندسی: ${Math.round(clamp(geometryScore, 0, 100))} از ۱۰۰؛ این امتیاز احتمال موفقیت نیست. ${volumeText}`
+  };
+}
+
 function detectPatterns(data) {
   const results = [];
-  const total = data.length;
-  const recent = data.slice(-100);
-  const offset = total - recent.length;
-  const highs = findPivots(recent, 'priceMax', 'high').map((point) => ({ ...point, index: point.index + offset }));
-  const lows = findPivots(recent, 'priceMin', 'low').map((point) => ({ ...point, index: point.index + offset }));
-
-  let headShoulders = false;
-  let inverseHeadShoulders = false;
-
-  for (let index = Math.max(0, highs.length - 5); index < highs.length - 2; index += 1) {
-    const [left, head, right] = highs.slice(index, index + 3);
-    if (head.value > left.value * 1.02 && head.value > right.value * 1.02
-      && Math.abs(left.value - right.value) / Math.max(left.value, right.value) < 0.07) {
-      headShoulders = true;
+  const atrSeries = calculateAtrSeries(data, 14);
+  const pivots = buildTurningPoints(data, atrSeries, 140);
+  const recentPivots = pivots.slice(-18);
+  const averageAtr = average(atrSeries.slice(-20));
+  const embeddedThreePointKeys = new Set();
+  const addUnique = (pattern) => {
+    const newStart = pattern.pivots[0].index;
+    const newEnd = pattern.pivots[pattern.pivots.length - 1].index;
+    const newSpan = Math.max(1, newEnd - newStart);
+    const duplicateIndex = results.findIndex((existing) => {
+      if (existing.name !== pattern.name) return false;
+      const oldStart = existing.pivots[0].index;
+      const oldEnd = existing.pivots[existing.pivots.length - 1].index;
+      const oldSpan = Math.max(1, oldEnd - oldStart);
+      const overlap = Math.max(0, Math.min(newEnd, oldEnd) - Math.max(newStart, oldStart));
+      const overlapRatio = overlap / Math.min(newSpan, oldSpan);
+      return overlapRatio >= 0.45 || Math.abs(oldEnd - newEnd) <= 3;
+    });
+    if (duplicateIndex < 0) results.push(pattern);
+    else if (newEnd > results[duplicateIndex].pivots[results[duplicateIndex].pivots.length - 1].index) {
+      results[duplicateIndex] = pattern;
     }
-  }
+  };
 
-  for (let index = Math.max(0, lows.length - 5); index < lows.length - 2; index += 1) {
-    const [left, head, right] = lows.slice(index, index + 3);
-    if (head.value < left.value * 0.98 && head.value < right.value * 0.98
-      && Math.abs(left.value - right.value) / Math.max(left.value, right.value) < 0.07) {
-      inverseHeadShoulders = true;
+  // سر و شانه و سر و شانه معکوس: پنج نقطه متناوب، با دو شانه و خط گردن واقعی.
+  for (let i = 0; i <= recentPivots.length - 5; i += 1) {
+    const p = recentPivots.slice(i, i + 5);
+    const types = p.map((point) => point.type).join(',');
+    const gaps = p.slice(1).map((point, index) => point.index - p[index].index);
+    const validTiming = gaps.every((gap) => gap >= 3 && gap <= 45) && p[4].index - p[0].index <= 110;
+    if (!validTiming) continue;
+
+    if (types === 'high,low,high,low,high') {
+      const shoulders = (p[0].value + p[4].value) / 2;
+      const tolerance = Math.max(shoulders * 0.025, averageAtr * 1.2);
+      const headExcess = p[2].value - Math.max(p[0].value, p[4].value);
+      const minimumHead = Math.max(averageAtr * 0.9, shoulders * 0.012);
+      const neckline = regression([p[1], p[3]]);
+      if (Math.abs(p[0].value - p[4].value) <= tolerance && headExcess >= minimumHead && neckline
+        && priorTrendIsValid(data, p[0].index, 'bearish', atrSeries)) {
+        const symmetry = 100 - (Math.abs(p[0].value - p[4].value) / Math.max(1, shoulders)) * 1600;
+        const prominence = clamp((headExcess / Math.max(minimumHead, 1)) * 25, 0, 100);
+        const score = symmetry * 0.65 + prominence * 0.35;
+        addUnique(makePattern(data, atrSeries, 'سر و شانه', 'bearish', p.map((point, index) => ({ ...point, label: ['شانه چپ', 'گردن ۱', 'سر', 'گردن ۲', 'شانه راست'][index] })), neckline, p[0].index, data.length - 1, score));
+        embeddedThreePointKeys.add(p.slice(1, 4).map((point) => point.index).join('_'));
+      }
     }
-  }
 
-  if (headShoulders) results.push(['سر و شانه احتمالی', 'سه قله با قله میانی بالاتر شناسایی شده است.']);
-  if (inverseHeadShoulders) results.push(['سر و شانه معکوس احتمالی', 'سه کف با کف میانی پایین‌تر شناسایی شده است.']);
-
-  let doubleTop = false;
-  let doubleBottom = false;
-  let tripleTop = false;
-  let tripleBottom = false;
-  const recentHighs = highs.slice(-7);
-  const recentLows = lows.slice(-7);
-
-  for (let first = 0; first < recentHighs.length - 1; first += 1) {
-    for (let second = first + 1; second < recentHighs.length; second += 1) {
-      const a = recentHighs[first];
-      const b = recentHighs[second];
-      const between = data.slice(a.index + 1, b.index);
-      const valley = between.length ? Math.min(...between.map((row) => number(row.priceMin))) : 0;
-      const closePeaks = Math.abs(a.value - b.value) / Math.max(a.value, b.value) < 0.025;
-      if (b.index - a.index >= 5 && b.index - a.index <= 40 && closePeaks
-        && valley < Math.min(a.value, b.value) * 0.96) doubleTop = true;
-    }
-  }
-
-  for (let first = 0; first < recentLows.length - 1; first += 1) {
-    for (let second = first + 1; second < recentLows.length; second += 1) {
-      const a = recentLows[first];
-      const b = recentLows[second];
-      const between = data.slice(a.index + 1, b.index);
-      const peak = between.length ? Math.max(...between.map((row) => number(row.priceMax))) : 0;
-      const closeLows = Math.abs(a.value - b.value) / Math.max(a.value, b.value) < 0.025;
-      if (b.index - a.index >= 5 && b.index - a.index <= 40 && closeLows
-        && peak > Math.max(a.value, b.value) * 1.04) doubleBottom = true;
-    }
-  }
-
-  for (let index = Math.max(0, recentHighs.length - 5); index < recentHighs.length - 2; index += 1) {
-    const values = recentHighs.slice(index, index + 3).map((point) => point.value);
-    if ((Math.max(...values) - Math.min(...values)) / average(values) < 0.035) tripleTop = true;
-  }
-  for (let index = Math.max(0, recentLows.length - 5); index < recentLows.length - 2; index += 1) {
-    const values = recentLows.slice(index, index + 3).map((point) => point.value);
-    if ((Math.max(...values) - Math.min(...values)) / average(values) < 0.035) tripleBottom = true;
-  }
-
-  if (tripleTop) results.push(['سقف سه‌قلو احتمالی', 'سه قله نزدیک به یک محدوده قیمتی دیده شده است.']);
-  else if (doubleTop) results.push(['سقف دوقلو احتمالی', 'دو قله هم‌سطح با اصلاح بین آن‌ها دیده شده است.']);
-  if (tripleBottom) results.push(['کف سه‌قلو احتمالی', 'سه کف نزدیک به یک محدوده قیمتی دیده شده است.']);
-  else if (doubleBottom) results.push(['کف دوقلو احتمالی', 'دو کف نزدیک به یک محدوده قیمتی دیده شده است.']);
-
-  const upperLine = regression(highs.slice(-5));
-  const lowerLine = regression(lows.slice(-5));
-  if (upperLine && lowerLine && total >= 30) {
-    const start = total - 30;
-    const end = total - 1;
-    const gapStart = lineAt(upperLine, start) - lineAt(lowerLine, start);
-    const gapEnd = lineAt(upperLine, end) - lineAt(lowerLine, end);
-    const averagePrice = average(data.slice(-30).map((row) => number(row.pClosing)));
-    const upperSlope = upperLine.slope / averagePrice;
-    const lowerSlope = lowerLine.slope / averagePrice;
-
-    if (gapStart > 0 && gapEnd > 0 && gapEnd < gapStart * 0.8) {
-      if (upperSlope < -0.0005 && lowerSlope > 0.0005) {
-        results.push(['مثلث متقارن احتمالی', 'مقاومت نزولی و حمایت صعودی در حال نزدیک‌شدن‌اند.']);
-      } else if (Math.abs(upperSlope) < 0.0005 && lowerSlope > 0.0005) {
-        results.push(['مثلث صعودی احتمالی', 'مقاومت تقریباً افقی و حمایت صعودی است.']);
-      } else if (Math.abs(lowerSlope) < 0.0005 && upperSlope < -0.0005) {
-        results.push(['مثلث نزولی احتمالی', 'حمایت تقریباً افقی و مقاومت نزولی است.']);
-      } else if (upperSlope > 0 && lowerSlope > 0) {
-        results.push(['کنج صعودی احتمالی', 'دو خط روند صعودی و همگرا هستند.']);
-      } else if (upperSlope < 0 && lowerSlope < 0) {
-        results.push(['کنج نزولی احتمالی', 'دو خط روند نزولی و همگرا هستند.']);
+    if (types === 'low,high,low,high,low') {
+      const shoulders = (p[0].value + p[4].value) / 2;
+      const tolerance = Math.max(shoulders * 0.025, averageAtr * 1.2);
+      const headExcess = Math.min(p[0].value, p[4].value) - p[2].value;
+      const minimumHead = Math.max(averageAtr * 0.9, shoulders * 0.012);
+      const neckline = regression([p[1], p[3]]);
+      if (Math.abs(p[0].value - p[4].value) <= tolerance && headExcess >= minimumHead && neckline
+        && priorTrendIsValid(data, p[0].index, 'bullish', atrSeries)) {
+        const symmetry = 100 - (Math.abs(p[0].value - p[4].value) / Math.max(1, shoulders)) * 1600;
+        const prominence = clamp((headExcess / Math.max(minimumHead, 1)) * 25, 0, 100);
+        const score = symmetry * 0.65 + prominence * 0.35;
+        addUnique(makePattern(data, atrSeries, 'سر و شانه معکوس', 'bullish', p.map((point, index) => ({ ...point, label: ['شانه چپ', 'گردن ۱', 'سر', 'گردن ۲', 'شانه راست'][index] })), neckline, p[0].index, data.length - 1, score));
+        embeddedThreePointKeys.add(p.slice(1, 4).map((point) => point.index).join('_'));
       }
     }
   }
 
-  if (total >= 40) {
-    const impulse = number(data[total - 16].pClosing) / number(data[total - 36].pClosing) - 1;
-    const flag = data.slice(-15);
-    const maximum = Math.max(...flag.map((row) => number(row.priceMax)));
-    const minimum = Math.min(...flag.map((row) => number(row.priceMin)));
-    const range = (maximum - minimum) / Math.max(1, minimum);
-    const drift = number(flag[flag.length - 1].pClosing) / number(flag[0].pClosing) - 1;
-    if (impulse > 0.1 && range < 0.09 && drift < 0.04) {
-      results.push(['پرچم صعودی احتمالی', 'حرکت صعودی سریع و دوره تثبیت کوتاه مشاهده شده است.']);
-    } else if (impulse < -0.1 && range < 0.09 && drift > -0.04) {
-      results.push(['پرچم نزولی احتمالی', 'حرکت نزولی سریع و دوره تثبیت کوتاه مشاهده شده است.']);
+  // سقف و کف دوقلو: سه نقطه متناوب و شکست سطح میانی به‌عنوان خط گردن.
+  for (let i = 0; i <= recentPivots.length - 3; i += 1) {
+    const p = recentPivots.slice(i, i + 3);
+    if (embeddedThreePointKeys.has(p.map((point) => point.index).join('_'))) continue;
+    const duration = p[2].index - p[0].index;
+    if (duration < 5 || duration > 85) continue;
+    const gapA = p[1].index - p[0].index;
+    const gapB = p[2].index - p[1].index;
+    if (gapA < 3 || gapB < 3) continue;
+    const avg = (p[0].value + p[2].value) / 2;
+    const tolerance = Math.max(avg * 0.025, averageAtr * 1.1);
+
+    if (p[0].type === 'high' && p[1].type === 'low' && p[2].type === 'high') {
+      const retracement = avg - p[1].value;
+      const required = Math.max(averageAtr * 1.4, avg * 0.018);
+      if (Math.abs(p[0].value - p[2].value) <= tolerance && retracement >= required
+        && priorTrendIsValid(data, p[0].index, 'bearish', atrSeries)) {
+        const symmetry = 100 - (Math.abs(p[0].value - p[2].value) / Math.max(1, avg)) * 1800;
+        const depth = clamp((retracement / required) * 30, 0, 100);
+        addUnique(makePattern(data, atrSeries, 'سقف دوقلو', 'bearish', [
+          { ...p[0], label: 'قله ۱' }, { ...p[1], label: 'خط گردن' }, { ...p[2], label: 'قله ۲' }
+        ], { slope: 0, intercept: p[1].value }, p[0].index, data.length - 1, symmetry * 0.7 + depth * 0.3));
+      }
+    }
+
+    if (p[0].type === 'low' && p[1].type === 'high' && p[2].type === 'low') {
+      const retracement = p[1].value - avg;
+      const required = Math.max(averageAtr * 1.4, avg * 0.018);
+      if (Math.abs(p[0].value - p[2].value) <= tolerance && retracement >= required
+        && priorTrendIsValid(data, p[0].index, 'bullish', atrSeries)) {
+        const symmetry = 100 - (Math.abs(p[0].value - p[2].value) / Math.max(1, avg)) * 1800;
+        const depth = clamp((retracement / required) * 30, 0, 100);
+        addUnique(makePattern(data, atrSeries, 'کف دوقلو', 'bullish', [
+          { ...p[0], label: 'کف ۱' }, { ...p[1], label: 'خط گردن' }, { ...p[2], label: 'کف ۲' }
+        ], { slope: 0, intercept: p[1].value }, p[0].index, data.length - 1, symmetry * 0.7 + depth * 0.3));
+      }
     }
   }
 
+  // سقف و کف سه‌قلو: پنج نقطه متناوب با سه قله/کف هم‌تراز.
+  for (let i = 0; i <= recentPivots.length - 5; i += 1) {
+    const p = recentPivots.slice(i, i + 5);
+    const duration = p[4].index - p[0].index;
+    if (duration < 10 || duration > 110) continue;
+    const gaps = p.slice(1).map((point, index) => point.index - p[index].index);
+    if (!gaps.every((gap) => gap >= 3)) continue;
+
+    if (p.every((point, index) => point.type === (index % 2 === 0 ? 'high' : 'low'))) {
+      const peakValues = [p[0].value, p[2].value, p[4].value];
+      const meanPeak = average(peakValues);
+      const peakRange = Math.max(...peakValues) - Math.min(...peakValues);
+      const depth = meanPeak - average([p[1].value, p[3].value]);
+      if (peakRange <= Math.max(meanPeak * 0.03, averageAtr * 1.3) && depth >= Math.max(averageAtr * 1.2, meanPeak * 0.015)
+        && priorTrendIsValid(data, p[0].index, 'bearish', atrSeries)) {
+        const neckline = regression([p[1], p[3]]);
+        const necklineSlopePct = neckline ? Math.abs(neckline.slope / Math.max(1, meanPeak)) : Infinity;
+        if (neckline && necklineSlopePct <= 0.0012) {
+          addUnique(makePattern(data, atrSeries, 'سقف سه‌قلو', 'bearish', p.map((point, index) => ({ ...point, label: ['قله ۱', 'گردن ۱', 'قله ۲', 'گردن ۲', 'قله ۳'][index] })), neckline, p[0].index, data.length - 1, 82));
+        }
+      }
+    }
+
+    if (p.every((point, index) => point.type === (index % 2 === 0 ? 'low' : 'high'))) {
+      const lowValues = [p[0].value, p[2].value, p[4].value];
+      const meanLow = average(lowValues);
+      const lowRange = Math.max(...lowValues) - Math.min(...lowValues);
+      const height = average([p[1].value, p[3].value]) - meanLow;
+      if (lowRange <= Math.max(meanLow * 0.03, averageAtr * 1.3) && height >= Math.max(averageAtr * 1.2, meanLow * 0.015)
+        && priorTrendIsValid(data, p[0].index, 'bullish', atrSeries)) {
+        const neckline = regression([p[1], p[3]]);
+        const necklineSlopePct = neckline ? Math.abs(neckline.slope / Math.max(1, meanLow)) : Infinity;
+        if (neckline && necklineSlopePct <= 0.0012) {
+          addUnique(makePattern(data, atrSeries, 'کف سه‌قلو', 'bullish', p.map((point, index) => ({ ...point, label: ['کف ۱', 'گردن ۱', 'کف ۲', 'گردن ۲', 'کف ۳'][index] })), neckline, p[0].index, data.length - 1, 82));
+        }
+      }
+    }
+  }
+
+  // مثلث‌ها و کنج‌ها: خطوط رگرسیونی سقف‌ها و کف‌ها باید واقعاً همگرا باشند.
+  const recentHighPivots = pivots.filter((point) => point.type === 'high').slice(-5);
+  const recentLowPivots = pivots.filter((point) => point.type === 'low').slice(-5);
+  if (recentHighPivots.length >= 3 && recentLowPivots.length >= 3) {
+    const upperLine = regression(recentHighPivots);
+    const lowerLine = regression(recentLowPivots);
+    const startIndex = Math.max(recentHighPivots[0].index, recentLowPivots[0].index);
+    const endIndex = data.length - 1;
+    const span = endIndex - startIndex;
+    const gapStart = lineAt(upperLine, startIndex) - lineAt(lowerLine, startIndex);
+    const gapEnd = lineAt(upperLine, endIndex) - lineAt(lowerLine, endIndex);
+    const averagePrice = average(data.slice(-30).map((row) => number(row.pClosing)));
+    const upperSlope = upperLine.slope / Math.max(1, averagePrice);
+    const lowerSlope = lowerLine.slope / Math.max(1, averagePrice);
+    const flat = 0.00035;
+
+    if (span >= 15 && span <= 100 && gapStart > 0 && gapEnd > 0 && gapEnd < gapStart * 0.82) {
+      const points = [...recentHighPivots.slice(-3), ...recentLowPivots.slice(-3)]
+        .sort((a, b) => a.index - b.index)
+        .map((point, index) => ({ ...point, label: point.type === 'high' ? `سقف ${index + 1}` : `کف ${index + 1}` }));
+      const compressionScore = clamp((1 - gapEnd / gapStart) * 100, 0, 100);
+      let name = '';
+      let direction = 'neutral';
+      let breakLine = null;
+
+      if (Math.abs(upperSlope) < flat && lowerSlope > flat) {
+        name = 'مثلث صعودی'; direction = 'bullish'; breakLine = upperLine;
+      } else if (Math.abs(lowerSlope) < flat && upperSlope < -flat) {
+        name = 'مثلث نزولی'; direction = 'bearish'; breakLine = lowerLine;
+      } else if (upperSlope < -flat && lowerSlope > flat) {
+        name = 'مثلث متقارن';
+      } else if (upperSlope > flat && lowerSlope > flat && upperSlope < lowerSlope) {
+        name = 'کنج صعودی'; direction = 'bearish'; breakLine = lowerLine;
+      } else if (upperSlope < -flat && lowerSlope < -flat && upperSlope > lowerSlope) {
+        name = 'کنج نزولی'; direction = 'bullish'; breakLine = upperLine;
+      }
+
+      if (name) {
+        if (direction === 'neutral') {
+          addUnique({
+            name, direction, pivots: points, neckline: null, upperLine, lowerLine,
+            startIndex, endIndex, score: Math.round(compressionScore),
+            status: 'ساختار همگراست؛ جهت شکست هنوز مشخص نیست',
+            breakIndex: null, volumeRatio: null, volumeConfirmed: false,
+            description: `فاصله خطوط در حال کاهش است. امتیاز فشردگی هندسی ${Math.round(compressionScore)} از ۱۰۰ است؛ این امتیاز احتمال موفقیت نیست.`
+          });
+        } else {
+          const pattern = makePattern(data, atrSeries, name, direction, points, breakLine, startIndex, endIndex, compressionScore, { upperLine, lowerLine });
+          addUnique(pattern);
+        }
+      }
+    }
+  }
+
+  // پرچم صعودی/نزولی: حرکت تند قبلی و کانال اصلاحی کوتاه؛ شکست از سه جلسه پایانی بررسی می‌شود.
+  if (data.length >= 40) {
+    const total = data.length;
+    const impulseStart = total - 36;
+    const impulseEnd = total - 16;
+    const impulse = number(data[impulseEnd].pClosing) / Math.max(1, number(data[impulseStart].pClosing)) - 1;
+    const consolidationStart = total - 15;
+    const fitEnd = total - 4;
+    const fitRows = data.slice(consolidationStart, fitEnd + 1);
+    const highPoints = fitRows.map((row, index) => ({ index: consolidationStart + index, value: number(row.priceMax), type: 'high' }));
+    const lowPoints = fitRows.map((row, index) => ({ index: consolidationStart + index, value: number(row.priceMin), type: 'low' }));
+    const upperLine = regression(highPoints);
+    const lowerLine = regression(lowPoints);
+    const rangeHigh = Math.max(...fitRows.map((row) => number(row.priceMax)));
+    const rangeLow = Math.min(...fitRows.map((row) => number(row.priceMin)));
+    const rangePct = (rangeHigh - rangeLow) / Math.max(1, average(fitRows.map((row) => number(row.pClosing))));
+    const upperSlope = upperLine ? upperLine.slope : 0;
+    const lowerSlope = lowerLine ? lowerLine.slope : 0;
+    let flagName = '';
+    let flagDirection = '';
+    let flagLine = null;
+
+    if (impulse > 0.08 && upperSlope < 0 && lowerSlope < 0 && rangePct < 0.12) {
+      flagName = 'پرچم صعودی'; flagDirection = 'bullish'; flagLine = upperLine;
+    } else if (impulse < -0.08 && upperSlope > 0 && lowerSlope > 0 && rangePct < 0.12) {
+      flagName = 'پرچم نزولی'; flagDirection = 'bearish'; flagLine = lowerLine;
+    }
+
+    if (flagName && flagLine) {
+      const syntheticPivots = [
+        { index: consolidationStart, confirmedAt: fitEnd, value: number(data[consolidationStart].pClosing), type: flagDirection === 'bullish' ? 'high' : 'low', label: 'شروع پرچم' },
+        { index: fitEnd, confirmedAt: fitEnd, value: number(data[fitEnd].pClosing), type: flagDirection === 'bullish' ? 'high' : 'low', label: 'پایان کانال' }
+      ];
+      const pattern = makePattern(data, atrSeries, flagName, flagDirection, syntheticPivots, flagLine, consolidationStart, total - 1, 65, { upperLine, lowerLine });
+      addUnique(pattern);
+    }
+  }
+
+  const continuationShapes = results.filter((pattern) =>
+    pattern.name.includes('مثلث') || pattern.name.includes('کنج') || pattern.name.includes('پرچم'));
+  for (let index = results.length - 1; index >= 0; index -= 1) {
+    const pattern = results[index];
+    if (pattern.name !== 'سقف دوقلو' && pattern.name !== 'کف دوقلو') continue;
+    const firstIndex = pattern.pivots[0].index;
+    const lastIndex = pattern.pivots[pattern.pivots.length - 1].index;
+    const span = Math.max(1, lastIndex - firstIndex);
+    const nested = continuationShapes.some((shape) => {
+      const start = shape.startIndex;
+      const end = shape.endIndex;
+      const overlap = Math.max(0, Math.min(lastIndex, end) - Math.max(firstIndex, start));
+      return overlap / span >= 0.5;
+    });
+    if (nested) results.splice(index, 1);
+  }
+
+  const triples = results.filter((pattern) => pattern.name === 'سقف سه‌قلو' || pattern.name === 'کف سه‌قلو');
+  for (let index = results.length - 1; index >= 0; index -= 1) {
+    const pattern = results[index];
+    if (pattern.name !== 'سقف دوقلو' && pattern.name !== 'کف دوقلو') continue;
+    const firstIndex = pattern.pivots[0].index;
+    const lastIndex = pattern.pivots[pattern.pivots.length - 1].index;
+    const belongsToTriple = triples.some((triple) => firstIndex >= triple.pivots[0].index
+      && lastIndex <= triple.pivots[4].index);
+    if (belongsToTriple) results.splice(index, 1);
+  }
+
+  // تازه‌ترین الگوها در ابتدا قرار می‌گیرند تا نمودار و فهرست روی ساختارهای اخیر تمرکز کنند.
+  results.sort((a, b) => b.pivots[b.pivots.length - 1].index - a.pivots[a.pivots.length - 1].index);
+  renderPatternResults(results);
+  return results;
+}
+
+function renderPatternResults(results) {
   $('patternResults').replaceChildren();
   if (!results.length) {
-    setStatus('patternStatus', 'الگوی کلاسیک با معیارهای اولیه این نسخه شناسایی نشد.', 'warning');
+    setStatus('patternStatus', 'در بازه بررسی‌شده، الگوی برگشتی با معیارهای این نسخه پیدا نشد. این به معنی نبود الگو در کل نمودار نیست.', 'warning');
     return;
   }
 
-  setStatus('patternStatus', `تعداد نامزدهای شناسایی‌شده: ${fa(results.length, 0)} — نیازمند بررسی چشمی`, 'success');
-  results.forEach(([name, description]) => {
+  const confirmed = results.filter((pattern) => pattern.volumeConfirmed).length;
+  setStatus('patternStatus', `نامزدهای ساختاری: ${fa(results.length, 0)} | شکست همراه با تأیید حجم: ${fa(confirmed, 0)} | نقاط چرخش پس از دو جلسه تأیید می‌شوند.`, confirmed ? 'success' : 'warning');
+  results.slice(0, 6).forEach((pattern) => {
     const box = document.createElement('div');
     box.className = 'pattern';
     const title = document.createElement('strong');
-    title.textContent = name;
+    title.textContent = pattern.name;
     const text = document.createElement('small');
-    text.textContent = description;
+    text.textContent = `${pattern.status} | ${pattern.description}`;
     box.append(title, text);
     $('patternResults').appendChild(box);
   });
 }
-
 function addWatch() {
   const symbol = $('watchInput').value.trim();
   if (!symbol || watchList.includes(symbol)) return;
@@ -1301,7 +1685,7 @@ function saveNotes() {
 function redrawCharts() {
   if (!currentHistory.length) return;
   const indicators = currentIndicators || calculateIndicators(currentHistory);
-  drawPriceChart(currentHistory, indicators);
+  drawPriceChart(currentHistory, indicators, currentPatterns);
   drawVolumeChart(currentHistory);
 }
 
