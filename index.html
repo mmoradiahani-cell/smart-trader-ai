@@ -235,13 +235,13 @@
 
   <section class="card">
     <h2>۱۲. محاسبه حجم معامله و ریسک</h2>
-    <label for="capital">سرمایه (تومان)</label>
-    <input id="capital" type="number" value="100000000">
+    <label for="capital">سرمایه (ریال)</label>
+    <input id="capital" type="number" value="1000000000">
     <label for="risk">درصد ریسک</label>
     <input id="risk" type="number" value="1" step=".1">
-    <label for="entry">قیمت ورود</label>
+    <label for="entry">قیمت ورود (ریال)</label>
     <input id="entry" type="number" value="1000">
-    <label for="stop">حد ضرر</label>
+    <label for="stop">حد ضرر (ریال)</label>
     <input id="stop" type="number" value="950">
     <button type="button" onclick="calc()">محاسبه</button>
     <p id="calcResult">اطلاعات را وارد کنید.</p>
@@ -1273,19 +1273,24 @@ function renderWatchList() {
 
 function calc() {
   const capital = number($('capital').value);
-  const riskRate = number($('risk').value) / 100;
+  const riskPercent = number($('risk').value);
+  const riskRate = riskPercent / 100;
   const entry = number($('entry').value);
   const stop = number($('stop').value);
   const lossPerShare = entry - stop;
 
-  if (capital <= 0 || riskRate <= 0 || entry <= 0 || stop <= 0 || lossPerShare <= 0) {
-    $('calcResult').textContent = 'مقادیر را بررسی کنید؛ حد ضرر باید کمتر از قیمت ورود باشد.';
+  if (capital <= 0 || riskPercent <= 0 || riskPercent > 100 || entry <= 0 || stop <= 0 || lossPerShare <= 0) {
+    $('calcResult').textContent = 'مقادیر را بررسی کنید؛ درصد ریسک باید بین صفر و ۱۰۰ باشد و حد ضرر کمتر از قیمت ورود باشد.';
     return;
   }
 
   const riskMoney = capital * riskRate;
-  const quantity = Math.floor(riskMoney / lossPerShare);
-  $('calcResult').textContent = `ریسک مجاز: ${fa(riskMoney, 0)} تومان | تعداد تقریبی: ${fa(quantity, 0)} سهم | ارزش خرید: ${fa(quantity * entry, 0)} تومان`;
+  const quantityByRisk = Math.floor(riskMoney / lossPerShare);
+  const quantityByCapital = Math.floor(capital / entry);
+  const quantity = Math.min(quantityByRisk, quantityByCapital);
+  const actualRisk = quantity * lossPerShare;
+  const purchaseValue = quantity * entry;
+  $('calcResult').textContent = `ریسک مجاز: ${fa(riskMoney, 0)} ریال | زیان احتمالی تا حد ضرر: ${fa(actualRisk, 0)} ریال | تعداد تقریبی: ${fa(quantity, 0)} سهم | ارزش خرید: ${fa(purchaseValue, 0)} ریال`;
 }
 
 function saveNotes() {
