@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v5</title>
+  <title>Smart Trader AI v5.1</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -204,7 +204,7 @@
 
     <section class="card">
       <h2>۹. بررسی الگوهای کلاسیک نمودار</h2>
-      <p class="muted">نقاط چرخش پس از دو جلسه تأیید می‌شوند. الگو تا پیش از شکست خط گردن فقط نامزد ساختاری است؛ شکست قیمت باید با حجم معاملات مقایسه شود. آستانه حجم ۱٫۳ برابر در این نسخه آزمایشی است و هنوز با داده‌های بورس تهران کالیبره نشده است.</p>
+      <p class="muted">نقاط چرخش پس از دو جلسه تأیید می‌شوند و شکست پیش از زمان قابل‌شناسایی‌شدن ساختار، سیگنال تازه محسوب نمی‌شود. بسته به نوع الگو، خط محرک می‌تواند خط گردن یا مرز کانال/کنج/مثلث باشد؛ جهت شکست، تاریخ، قیمت پایانی و نسبت حجم نمایش داده می‌شود. آستانه حجم ۱٫۳ برابر در این نسخه آزمایشی است و هنوز با داده‌های بورس تهران کالیبره نشده است.</p>
       <div id="patternStatus" class="status">در انتظار تحلیل</div>
       <div id="patternResults"></div>
     </section>
@@ -254,7 +254,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v5 | منبع: API عمومی TSETMC | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v5.1 | منبع: API عمومی TSETMC | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -1053,6 +1053,7 @@ function drawPriceChart(prices, indicators, patterns = currentPatterns) {
       context.restore();
     });
 
+    const usedLabelPositions = [];
     (pattern.pivots || []).forEach((point) => {
       const px = x(point.index);
       const py = y(point.value);
@@ -1063,9 +1064,20 @@ function drawPriceChart(prices, indicators, patterns = currentPatterns) {
       if (point.label) {
         context.fillStyle = '#ffffff';
         context.font = 'bold 10px Tahoma';
-        context.fillText(point.label, px + 4, py - 6);
+        context.textAlign = px > width - 70 ? 'right' : 'left';
+        const labelX = px > width - 70 ? px - 5 : px + 5;
+        const sign = point.type === 'high' ? -1 : 1;
+        const candidates = [py + sign * 8, py + sign * 20, py - sign * 8, py - sign * 20, py + sign * 32];
+        let labelY = candidates.find((candidate) =>
+          candidate > top + 8 && candidate < top + plotHeight - 6
+          && !usedLabelPositions.some((used) => Math.abs(used.x - px) < 56 && Math.abs(used.y - candidate) < 11)
+        );
+        if (labelY === undefined) labelY = Math.max(top + 10, Math.min(top + plotHeight - 6, candidates[0]));
+        usedLabelPositions.push({ x: px, y: labelY });
+        context.fillText(point.label, labelX, labelY);
       }
     });
+    context.textAlign = 'left';
 
     if (Number.isInteger(pattern.breakIndex)) {
       const point = prices[pattern.breakIndex];
@@ -1252,48 +1264,102 @@ function priorVolumeRatio(data, index) {
   return baseline > 0 ? number(data[index].qTotTran5J) / baseline : null;
 }
 
-function evaluateNecklineBreak(data, atrSeries, lastPivotConfirmIndex, neckline, direction) {
+function patternTriggerInfo(name, direction) {
+  let lineLabel = 'خط گردن';
+  if (name.includes('پرچم صعودی')) lineLabel = 'مقاومت بالایی کانال پرچم';
+  else if (name.includes('پرچم نزولی')) lineLabel = 'حمایت پایینی کانال پرچم';
+  else if (name.includes('کنج صعودی')) lineLabel = 'حمایت پایینی کنج صعودی';
+  else if (name.includes('کنج نزولی')) lineLabel = 'مقاومت بالایی کنج نزولی';
+  else if (name.includes('مثلث صعودی')) lineLabel = 'مقاومت بالایی مثلث';
+  else if (name.includes('مثلث نزولی')) lineLabel = 'حمایت پایینی مثلث';
+  const action = direction === 'bearish' ? 'شکست نزولی زیر' : 'شکست صعودی بالای';
+  return { lineLabel, action };
+}
+
+function evaluateNecklineBreak(data, atrSeries, lastPivotConfirmIndex, neckline, direction, patternName) {
   const latestIndex = data.length - 1;
-  let breakIndex = null;
-  for (let index = lastPivotConfirmIndex + 1; index <= latestIndex; index += 1) {
+  const trigger = patternTriggerInfo(patternName, direction);
+  const confirmIndex = Math.max(0, Math.min(latestIndex, lastPivotConfirmIndex));
+  const isBeyond = (index) => {
     const level = lineAt(neckline, index);
     const close = number(data[index].pClosing);
     const atr = number(atrSeries[index]) || close * 0.01;
     const buffer = Math.max(atr * 0.15, level * 0.0005);
-    const crossed = direction === 'bearish' ? close < level - buffer : close > level + buffer;
-    if (crossed) {
+    return direction === 'bearish' ? close < level - buffer : close > level + buffer;
+  };
+
+  // شکست‌هایی که قبل از تکمیل تأیید نقاط چرخش رخ داده‌اند، نباید به‌عنوان سیگنال قابل معامله ثبت شوند.
+  let previousBeyond = isBeyond(confirmIndex);
+  const beyondAtConfirmation = previousBeyond;
+  let breakIndex = null;
+  let failedBreakIndex = null;
+  let activeBreak = false;
+
+  for (let index = confirmIndex + 1; index <= latestIndex; index += 1) {
+    const beyond = isBeyond(index);
+    if (beyond && !previousBeyond) {
       breakIndex = index;
-      break;
+      failedBreakIndex = null;
+      activeBreak = true;
+    } else if (!beyond && previousBeyond && activeBreak) {
+      failedBreakIndex = breakIndex;
+      activeBreak = false;
     }
+    previousBeyond = beyond;
   }
 
-  if (breakIndex === null) {
-    return { status: 'ساختار تشکیل شده؛ منتظر شکست خط گردن', breakIndex: null, volumeRatio: null, volumeConfirmed: false };
+  if (!activeBreak) {
+    if (failedBreakIndex !== null) {
+      const volumeRatio = priorVolumeRatio(data, failedBreakIndex);
+      return {
+        status: `شکست اولیه رخ داد، اما قیمت دوباره به داخل ساختار برگشت؛ شکست ناموفق (${trigger.action} ${trigger.lineLabel})`,
+        breakIndex: failedBreakIndex,
+        volumeRatio,
+        volumeConfirmed: false,
+        failedBreak: true,
+        triggerLineLabel: trigger.lineLabel,
+        breakDate: dateText(data[failedBreakIndex].dEven),
+        breakClose: number(data[failedBreakIndex].pClosing),
+        breakLevel: lineAt(neckline, failedBreakIndex)
+      };
+    }
+    if (beyondAtConfirmation) {
+      return {
+        status: `قیمت هنگام تأیید ساختار از ${trigger.lineLabel} عبور کرده است؛ شکست پیش از قابل‌شناسایی‌شدن کامل الگو رخ داده و سیگنال تازه محسوب نمی‌شود`,
+        breakIndex: null,
+        volumeRatio: null,
+        volumeConfirmed: false,
+        failedBreak: false,
+        preconfirmationBreak: true,
+        triggerLineLabel: trigger.lineLabel
+      };
+    }
+    return {
+      status: `ساختار تشکیل شده؛ منتظر ${trigger.action} ${trigger.lineLabel} هستیم`,
+      breakIndex: null,
+      volumeRatio: null,
+      volumeConfirmed: false,
+      failedBreak: false,
+      triggerLineLabel: trigger.lineLabel
+    };
   }
 
   const volumeRatio = priorVolumeRatio(data, breakIndex);
-  const latestClose = number(data[latestIndex].pClosing);
-  const latestLevel = lineAt(neckline, latestIndex);
-  const latestAtr = number(atrSeries[latestIndex]) || latestClose * 0.01;
-  const latestBuffer = Math.max(latestAtr * 0.15, latestLevel * 0.0005);
-  const stillBeyond = direction === 'bearish'
-    ? latestClose < latestLevel - latestBuffer
-    : latestClose > latestLevel + latestBuffer;
-  const volumeStrong = volumeRatio !== null && volumeRatio >= 1.3;
-
-  if (!stillBeyond) {
-    return {
-      status: 'شکست اولیه رخ داد اما قیمت به داخل ساختار برگشت؛ شکست ناموفق',
-      breakIndex,
-      volumeRatio,
-      volumeConfirmed: false
-    };
-  }
+  const volumeThreshold = 1.3; // آستانه آزمایشی؛ تا زمان بک‌تست، پارامتر قطعی بازار نیست.
+  const volumeStrong = volumeRatio !== null && volumeRatio >= volumeThreshold;
+  const breakLabel = `${trigger.action} ${trigger.lineLabel}`;
   return {
-    status: volumeStrong ? 'شکست خط گردن با حجم بالاتر از معیار تأیید شد' : 'شکست قیمت دیده شد؛ تأیید حجم کافی نیست',
+    status: volumeStrong
+      ? `${breakLabel} رخ داده و حجم از معیار آزمایشی تأیید عبور کرده است`
+      : `${breakLabel} رخ داده، اما حجم به معیار آزمایشی ۱٫۳ برابر نرسیده است`,
     breakIndex,
     volumeRatio,
-    volumeConfirmed: volumeStrong
+    volumeConfirmed: volumeStrong,
+    failedBreak: false,
+    triggerLineLabel: trigger.lineLabel,
+    breakDate: dateText(data[breakIndex].dEven),
+    breakClose: number(data[breakIndex].pClosing),
+    breakLevel: lineAt(neckline, breakIndex)
   };
 }
 
@@ -1313,28 +1379,37 @@ function priorTrendIsValid(data, index, direction, atrSeries) {
 
 function makePattern(data, atrSeries, name, direction, pivots, neckline, startIndex, endIndex, geometryScore, extra = {}) {
   const lastPivot = pivots[pivots.length - 1];
-  const breakout = evaluateNecklineBreak(data, atrSeries, lastPivot.confirmedAt ?? lastPivot.index + 2, neckline, direction);
+  const breakout = evaluateNecklineBreak(data, atrSeries, lastPivot.confirmedAt ?? lastPivot.index + 2, neckline, direction, name);
   const labeledPivots = pivots.map((point, index) => ({
     ...point,
     label: point.label || `P${index + 1}`
   }));
   const volumeText = breakout.volumeRatio === null
     ? 'حجم شکست هنوز قابل ارزیابی نیست.'
-    : `حجم روز شکست ${fa(breakout.volumeRatio, 2)} برابر میانگین ۲۰ جلسه قبل است؛ آستانه ۱٫۳ برابر فعلاً آزمایشی است.`;
+    : `حجم روز شکست ${fa(breakout.volumeRatio, 2)} برابر میانگین ۲۰ جلسه معاملاتی پیش از شکست است؛ آستانه ۱٫۳ برابر آزمایشی و کالیبره‌نشده است.`;
+  const breakText = breakout.breakDate
+    ? `تاریخ شکست: ${breakout.breakDate} | قیمت پایانی روز شکست: ${fa(breakout.breakClose, 0)} ریال | سطح خط محرک: ${fa(breakout.breakLevel, 0)} ریال.`
+    : '';
   return {
     name,
     direction,
     pivots: labeledPivots,
     neckline,
+    triggerLineLabel: breakout.triggerLineLabel || patternTriggerInfo(name, direction).lineLabel,
     startIndex,
     endIndex,
     score: Math.round(clamp(geometryScore, 0, 100)),
     status: breakout.status,
     breakIndex: breakout.breakIndex,
+    breakDate: breakout.breakDate || null,
+    breakClose: breakout.breakClose ?? null,
+    breakLevel: breakout.breakLevel ?? null,
+    failedBreak: Boolean(breakout.failedBreak),
+    preconfirmationBreak: Boolean(breakout.preconfirmationBreak),
     volumeRatio: breakout.volumeRatio,
     volumeConfirmed: breakout.volumeConfirmed,
     ...extra,
-    description: `${breakout.status}. امتیاز تناسب هندسی: ${Math.round(clamp(geometryScore, 0, 100))} از ۱۰۰؛ این امتیاز احتمال موفقیت نیست. ${volumeText}`
+    description: `${breakout.status}. امتیاز تناسب هندسی: ${Math.round(clamp(geometryScore, 0, 100))} از ۱۰۰؛ این امتیاز احتمال موفقیت نیست. ${breakText} ${volumeText}`
   };
 }
 
@@ -1617,7 +1692,10 @@ function renderPatternResults(results) {
   }
 
   const confirmed = results.filter((pattern) => pattern.volumeConfirmed).length;
-  setStatus('patternStatus', `نامزدهای ساختاری: ${fa(results.length, 0)} | شکست همراه با تأیید حجم: ${fa(confirmed, 0)} | نقاط چرخش پس از دو جلسه تأیید می‌شوند.`, confirmed ? 'success' : 'warning');
+  const observedBreaks = results.filter((pattern) => Number.isInteger(pattern.breakIndex)).length;
+  const failedBreaks = results.filter((pattern) => pattern.failedBreak).length;
+  const preconfirmation = results.filter((pattern) => pattern.preconfirmationBreak).length;
+  setStatus('patternStatus', `ساختارهای بررسی‌شده: ${fa(results.length, 0)} | شکست اولیه قابل مشاهده: ${fa(observedBreaks, 0)} | شکست ناموفق: ${fa(failedBreaks, 0)} | شکست پیش از تأیید ساختار: ${fa(preconfirmation, 0)} | تأیید حجم: ${fa(confirmed, 0)}. نقاط چرخش با تأخیر دو جلسه‌ای قابل‌شناسایی می‌شوند.`, confirmed ? 'success' : 'warning');
   results.slice(0, 6).forEach((pattern) => {
     const box = document.createElement('div');
     box.className = 'pattern';
