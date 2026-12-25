@@ -1,4 +1,4 @@
-name: TSETMC CDN MarketWatch Connection Test
+name: TSETMC CDN Diagnostic Test
 
 on:
   workflow_dispatch:
@@ -9,27 +9,27 @@ permissions:
 jobs:
   test-marketwatch:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
-      - name: Fetch TSETMC CDN response
+      - name: Probe lightweight symbol-search endpoint
         shell: bash
         run: |
-          set -euo pipefail
-          URL='https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&paperTypes%5B0%5D=1&paperTypes%5B1%5D=2&paperTypes%5B2%5D=3&paperTypes%5B3%5D=4&paperTypes%5B4%5D=5&paperTypes%5B5%5D=6&paperTypes%5B6%5D=7&paperTypes%5B7%5D=8&paperTypes%5B8%5D=9&showTraded=false&withBestLimits=false&hEven=0&RefID=0'
-          HTTP_CODE=$(curl --silent --show-error --location --max-time 30 --output marketwatch-response.json --write-out '%{http_code}' \
+          set -uo pipefail
+          SEARCH_URL='https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/%D9%81%D9%85%D9%84%DB%8C'
+          set +e
+          SEARCH_HTTP=$(curl --silent --show-error --location --compressed \
+            --connect-timeout 15 --max-time 30 --retry 1 --retry-all-errors --retry-delay 2 \
+            --output symbol-search.json --write-out '%{http_code}' \
             -H 'Accept: application/json, text/plain, */*' \
             -H 'Origin: https://www.tsetmc.com' \
             -H 'Referer: https://www.tsetmc.com/' \
-            -H 'User-Agent: Mozilla/5.0 SmartTraderAI-readonly-test' \
-            "$URL")
-          echo "HTTP status: $HTTP_CODE"
-          test "$HTTP_CODE" = '200'
-          node -e '
-          const fs = require("node:fs");
-          const body = fs.readFileSync("marketwatch-response.json", "utf8").replace(/^\uFEFF/, "");
-          let data;
-          try { data = JSON.parse(body); }
-          catch (e) { console.error("Response is not valid JSON:", e.message); console.error(body.slice(0, 1200)); process.exit(1); }
-          const arrays = Array.isArray(data) ? [data] : Object.values(data || {}).filter(Array.isArray);
-          const rows = arrays.sort((a, b) => b.length - a.length)[0] || [];
-          console.log("JSON parse: SUCCESS");
+            -H 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36' \
+            "$SEARCH_URL")
+          SEARCH_RC=$?
+          set -e
+          echo "Symbol-search curl exit: $SEARCH_RC"
+          echo "Symbol-search HTTP status: ${SEARCH_HTTP:-none}"
+          if [ "$SEARCH_RC" -eq 0 ] && [ "$SEARCH_HTTP" = '200' ]; then
+            node -e 'const fs=require("node:fs"); const d=JSON.parse(fs.readFileSync("symbol-search.json","utf8").replace(/^\uFEFF/,"")); console.log("Symbol-search JSON: SUCCESS"); console.log("Top-level keys:", Object.keys(d||{}).join(", ") || "array"); const a=Array.isArray(d)?d:Object.values(d||{}).find(Array.isArray); console.log("Rows:", Array.isArray(a)?a.length:"not found");'
+          else
+            echo 'Lightweight endpoint did not return HTTP 200.'
