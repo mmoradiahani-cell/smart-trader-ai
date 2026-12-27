@@ -1,11 +1,11 @@
-     <!doctype html>
+      <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.0.15</title>
+  <title>Smart Trader AI v6.1.0</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -150,8 +150,13 @@
 
   <section class="card" id="industryPanel">
     <h2>۱. بررسی و رتبه‌بندی شاخص صنایع</h2>
-    <p class="muted">ابتدا شاخص‌های صنعتی بورس و فرابورس از فهرست شاخص‌های TSETMC دریافت می‌شوند. شاخص‌های کل و منتخب از فهرست صنایع کنار گذاشته می‌شوند. تغییر روزانه برای رتبه‌بندی اولیه است؛ پیش از انتخاب صنعت، روند تاریخی و قدرت نسبی آن را باز کنید.</p>
+    <p class="muted">ابتدا شاخص‌های صنعتی بورس و فرابورس از فهرست شاخص‌های TSETMC دریافت می‌شوند. شاخص‌های کل و منتخب از فهرست صنایع کنار گذاشته می‌شوند. تغییر روزانه فقط برای نمایش اولیه است. با اجرای رتبه‌بندی خودکار، برنامه تاریخچه تمام صنایع را با شاخص کل مقایسه می‌کند و بر اساس قدرت نسبی، روند، مومنتوم و ریسک امتیاز می‌دهد.</p>
     <button id="industryRefreshBtn" type="button" onclick="loadIndustryIndices()">دریافت شاخص صنایع</button>
+    <button id="industryAutoRankBtn" type="button" onclick="rankAllIndustries()">تحلیل و رتبه‌بندی خودکار همه صنایع</button>
+    <div id="industryRankStatus" class="status" aria-live="polite">پس از دریافت فهرست صنایع، تحلیل خودکار را اجرا کنید.</div>
+    <div id="industryRankMeta" class="muted"></div>
+    <div class="tableWrap"><table><thead><tr><th>رتبه</th><th>صنعت</th><th>بازده ۲۰ جلسه</th><th>برتری ۲۰ جلسه</th><th>برتری ۶۰ جلسه</th><th>قدرت نسبی</th><th>RSI</th><th>امتیاز</th></tr></thead><tbody id="industryRankRows"></tbody></table></div>
+    <div id="industryTopPick" class="status"></div>
     <div id="industryStatus" class="status" aria-live="polite">برای دریافت فهرست صنایع، دکمه را بزنید.</div>
     <div id="industryMeta" class="muted"></div>
     <div class="tableWrap">
@@ -293,7 +298,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.0.15 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.1.0 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -1448,6 +1453,151 @@ function historyDiagnosticText(history) {
     calendarDays = fa(Math.floor((b-a)/86400000)+1, 0);
   }
   return `خام: ${fa(d.rawCount ?? history.length,0)} | کد منطبق: ${fa(d.matchingCodeCount ?? history.length,0)} | تاریخ یکتا: ${fa(history.length,0)} | ردیف تکراری حذف‌شده: ${fa(d.duplicateDateRows ?? 0,0)} | تاریخ نامعتبر: ${fa(d.invalidDate ?? 0,0)} | قیمت نامعتبر: ${fa(d.invalidClose ?? 0,0)} | بازه تقویمی: ${calendarDays} روز`;
+}
+
+
+function industryScorecard(row, history, marketHistory) {
+  const common = commonIndustryMarketHistory(history, marketHistory);
+  if (common.length < 61) return { ok: false, reason: `تاریخ مشترک ناکافی (${common.length})` };
+  const indicators = calculateIndicators(history);
+  const ret20 = relativeReturnPercent(common, 'industry', 20);
+  const market20 = relativeReturnPercent(common, 'market', 20);
+  const ret60 = relativeReturnPercent(common, 'industry', 60);
+  const market60 = relativeReturnPercent(common, 'market', 60);
+  const excess20 = ret20 === null || market20 === null ? null : ret20 - market20;
+  const excess60 = ret60 === null || market60 === null ? null : ret60 - market60;
+  const rsSeries = relativeSeries(common.slice(-61));
+  const rs = rsSeries.length ? rsSeries[rsSeries.length - 1].value : null;
+  if ([ret20, excess20, excess60, rs].some(value => value === null) || !indicators.close) {
+    return { ok: false, reason: 'شاخص‌های محاسباتی ناقص' };
+  }
+
+  // Transparent screening score (0-100), not a buy probability.
+  const clamp01 = value => Math.max(0, Math.min(1, value));
+  const relative20Score = clamp01((excess20 + 10) / 30) * 25;
+  const relative60Score = clamp01((excess60 + 15) / 40) * 25;
+  const rsScore = clamp01((rs - 90) / 30) * 20;
+  const trendParts = [
+    indicators.ma20 !== null && indicators.close > indicators.ma20,
+    indicators.ma50 !== null && indicators.close > indicators.ma50,
+    indicators.ma200 !== null && indicators.close > indicators.ma200,
+    indicators.macd !== null && indicators.signal !== null && indicators.macd > indicators.signal
+  ];
+  const trendScore = trendParts.filter(Boolean).length / trendParts.length * 15;
+  let rsiScore = 5;
+  if (indicators.rsi !== null) {
+    if (indicators.rsi >= 45 && indicators.rsi <= 68) rsiScore = 10;
+    else if (indicators.rsi > 68 && indicators.rsi <= 78) rsiScore = 6;
+    else if (indicators.rsi > 78) rsiScore = 1;
+    else if (indicators.rsi >= 35) rsiScore = 5;
+    else rsiScore = 0;
+  }
+  const macdScore = indicators.macd !== null && indicators.signal !== null
+    ? (indicators.macd > indicators.signal ? 5 : 0) : 0;
+  const score = Math.round(relative20Score + relative60Score + rsScore + trendScore + rsiScore + macdScore);
+  const riskFlags = [];
+  if (indicators.rsi !== null && indicators.rsi > 80) riskFlags.push('اشباع خرید شدید');
+  else if (indicators.rsi !== null && indicators.rsi > 70) riskFlags.push('RSI بالا');
+  if (excess20 > 20) riskFlags.push('شتاب کوتاه‌مدت زیاد');
+  if (rs < 100) riskFlags.push('ضعف نسبی در برابر شاخص کل');
+  return {
+    ok: true, row, name: String(row.lVal30 || row.lVal18AFC || 'شاخص صنعت'),
+    code: String(row.insCode), commonCount: common.length,
+    lastDate: common[common.length - 1].dEven,
+    ret20, excess20, excess60, rs, rsi: indicators.rsi,
+    trendScore, score, riskFlags, trend: indexLevelTrend(indicators),
+    eligible: score >= 55 && rs >= 100 && excess20 > 0 && excess60 > 0 &&
+      !(indicators.rsi !== null && indicators.rsi > 85)
+  };
+}
+
+async function rankAllIndustries() {
+  const button = $('industryAutoRankBtn');
+  button.disabled = true;
+  $('industryRankRows').replaceChildren();
+  $('industryTopPick').textContent = '';
+  $('industryRankMeta').textContent = '';
+  try {
+    if (!Array.isArray(window.industryIndexRows) || !window.industryIndexRows.length) {
+      await loadIndustryIndices();
+    }
+    const rows = window.industryIndexRows || [];
+    if (!rows.length) throw new Error('فهرست صنایع در دسترس نیست؛ ابتدا دریافت شاخص صنایع را اجرا کنید.');
+    setStatus('industryRankStatus', `در حال آماده‌سازی تاریخچه شاخص کل و ${fa(rows.length,0)} صنعت...`, 'warning');
+    const catalog = await fetchMarketIndexCatalog();
+    const main = findMainMarketIndexes(catalog).main;
+    const marketCode = String(main.insCode);
+    const marketPayload = await api(`/Index/GetIndexB2History/${marketCode}`);
+    const marketHistory = normalizeIndexHistory(marketPayload, marketCode);
+    if (marketHistory.length < 61) throw new Error('تاریخچه شاخص کل برای مقایسه ۶۰ جلسه‌ای کافی نیست.');
+
+    let completed = 0;
+    const results = [];
+    const failures = [];
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < rows.length) {
+        const index = cursor++;
+        const row = rows[index];
+        const name = String(row.lVal30 || row.lVal18AFC || 'شاخص صنعت');
+        try {
+          const code = String(row.insCode);
+          const payload = await api(`/Index/GetIndexB2History/${code}`);
+          const history = normalizeIndexHistory(payload, code);
+          const scorecard = industryScorecard(row, history, marketHistory);
+          if (scorecard.ok) results.push(scorecard);
+          else failures.push({ name, reason: scorecard.reason });
+        } catch (error) {
+          failures.push({ name, reason: error.message || 'خطای دریافت' });
+        }
+        completed += 1;
+        if (completed % 5 === 0 || completed === rows.length) {
+          setStatus('industryRankStatus', `تحلیل خودکار صنایع: ${fa(completed,0)} از ${fa(rows.length,0)} | موفق: ${fa(results.length,0)} | ناموفق/ناکافی: ${fa(failures.length,0)}`, 'warning');
+        }
+        await sleep(180);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(3, rows.length) }, () => worker()));
+    results.sort((a, b) => b.score - a.score || b.excess20 - a.excess20);
+    window.industryRankResults = results;
+    results.forEach((item, index) => {
+      const tr = document.createElement('tr');
+      const values = [
+        fa(index + 1, 0), `${item.name} (${item.row._marketFlow === 1 ? 'بورس' : 'فرابورس'})`,
+        `${fa(item.ret20, 2)}٪`, `${fa(item.excess20, 2)}٪`,
+        `${fa(item.excess60, 2)}٪`, fa(item.rs, 2),
+        item.rsi === null ? '—' : fa(item.rsi, 1), fa(item.score, 0)
+      ];
+      values.forEach((value, cellIndex) => {
+        const td = document.createElement('td');
+        td.textContent = value;
+        if (cellIndex === 7) td.className = item.eligible ? 'green' : '';
+        tr.appendChild(td);
+      });
+      tr.addEventListener('click', () => analyzeIndustryIndex(item.row));
+      tr.title = 'برای مشاهده جزئیات تحلیل کلیک کنید';
+      $('industryRankRows').appendChild(tr);
+    });
+    const latestDates = [...new Set(results.map(item => item.lastDate))];
+    $('industryRankMeta').textContent = `تاریخ داده مشترک: ${latestDates.length === 1 ? dateText(latestDates[0]) : 'ناهمسان؛ در رتبه‌بندی باید احتیاط شود'} | تحلیل موفق: ${fa(results.length,0)} از ${fa(rows.length,0)} | ناموفق/داده ناکافی: ${fa(failures.length,0)} | امتیاز از ۱۰۰؛ معیار غربالگری آزمایشی و نه احتمال سود.`;
+    const eligible = results.filter(item => item.eligible);
+    const top = eligible[0];
+    if (top) {
+      $('industryTopPick').textContent = `صنعت برترِ واجد شرایط برای مرحله بعد: ${top.name} | امتیاز ${fa(top.score,0)} از ۱۰۰ | قدرت نسبی ${fa(top.rs,2)} | برتری ۲۰ جلسه ${fa(top.excess20,2)}٪ | برتری ۶۰ جلسه ${fa(top.excess60,2)}٪ | ${top.riskFlags.length ? `ریسک‌ها: ${top.riskFlags.join('، ')}` : 'هشدار ریسک شاخصی ثبت نشد'}. این انتخاب فقط صنعت برتر است و هنوز به معنی پیشنهاد خرید سهم نیست.`;
+      setStatus('industryRankStatus', 'رتبه‌بندی صنایع کامل شد؛ صنعت واجد شرایط برای بررسی نمادها مشخص شد.', 'success');
+    } else {
+      $('industryTopPick').textContent = 'در این اجرا هیچ صنعتی تمام شروط اولیه انتخاب را نداشت. برنامه از معرفی اجباری صنعت برتر خودداری می‌کند.';
+      setStatus('industryRankStatus', 'تحلیل تمام‌شده؛ هیچ صنعت واجد شرایطی شناسایی نشد.', 'warning');
+    }
+    if (failures.length) {
+      const preview = failures.slice(0, 5).map(item => `${item.name}: ${item.reason}`).join(' | ');
+      $('industryRankMeta').textContent += ` | نمونه خطاها: ${preview}`;
+    }
+  } catch (error) {
+    setStatus('industryRankStatus', `رتبه‌بندی خودکار کامل نشد: ${error.message}`, 'danger');
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function analyzeIndustryIndex(row) {
