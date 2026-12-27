@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.0.7</title>
+  <title>Smart Trader AI v6.0.8</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -148,8 +148,25 @@
     <p id="marketWarnings" class="muted"></p>
   </section>
 
+  <section class="card" id="industryPanel">
+    <h2>۱. بررسی و رتبه‌بندی شاخص صنایع</h2>
+    <p class="muted">ابتدا شاخص‌های صنعتی بورس و فرابورس از فهرست شاخص‌های TSETMC دریافت می‌شوند. شاخص‌های کل و منتخب از فهرست صنایع کنار گذاشته می‌شوند. تغییر روزانه برای رتبه‌بندی اولیه است؛ پیش از انتخاب صنعت، روند تاریخی و قدرت نسبی آن را باز کنید.</p>
+    <button id="industryRefreshBtn" type="button" onclick="loadIndustryIndices()">دریافت شاخص صنایع</button>
+    <div id="industryStatus" class="status" aria-live="polite">برای دریافت فهرست صنایع، دکمه را بزنید.</div>
+    <div id="industryMeta" class="muted"></div>
+    <div class="tableWrap">
+      <table>
+        <thead><tr><th>رتبه</th><th>شاخص صنعت</th><th>تغییر روزانه</th><th>مقدار شاخص</th><th>تحلیل</th></tr></thead>
+        <tbody id="industryRows"></tbody>
+      </table>
+    </div>
+    <h3>تحلیل شاخص صنعت انتخاب‌شده</h3>
+    <div id="industryDetailStatus" class="status">هنوز شاخص صنعتی انتخاب نشده است.</div>
+    <div id="industryDetailMetrics" class="grid"></div>
+  </section>
+
   <section class="card">
-    <h2>۱. جست‌وجوی نماد</h2>
+    <h2>۲. جست‌وجوی نماد</h2>
     <input id="symbol" placeholder="نام یا نماد شرکت، مثلاً فولاد">
     <button id="searchBtn" type="button" onclick="searchSymbol()">جست‌وجو در بورس</button>
     <div id="searchStatus" class="muted" aria-live="polite"></div>
@@ -158,20 +175,20 @@
 
   <div id="stockPanel" class="hidden">
     <section class="card">
-      <h2>۲. مشخصات نماد</h2>
+      <h2>۳. مشخصات نماد</h2>
       <h2 id="stockName">-</h2>
       <p id="stockMeta" class="muted"></p>
       <div id="infoMetrics" class="grid"></div>
     </section>
 
     <section class="card">
-      <h2>۳. آخرین اطلاعات معاملاتی معتبر</h2>
+      <h2>۴. آخرین اطلاعات معاملاتی معتبر</h2>
       <div id="priceDate" class="muted"></div>
       <div id="priceMetrics" class="grid"></div>
     </section>
 
     <section class="card">
-      <h2>۴. تشخیص احتمالی ورود و خروج پول هوشمند</h2>
+      <h2>۵. تشخیص احتمالی ورود و خروج پول هوشمند</h2>
       <p class="muted">خالص ارزش خرید حقیقی نسبت به ارزش معاملات همان سهم سنجیده می‌شود؛ مبلغ خام ورود پول به‌تنهایی معیار تصمیم نیست.</p>
       <div id="smartSignal" class="status" aria-live="polite">در انتظار دریافت داده‌ها</div>
       <div id="smartMetrics" class="grid"></div>
@@ -196,40 +213,40 @@
     </section>
 
     <section class="card">
-      <h2>۵. قدرت خریدار و فروشنده حقیقی</h2>
+      <h2>۶. قدرت خریدار و فروشنده حقیقی</h2>
       <div id="moneyDate" class="muted"></div>
       <div id="moneyStatus" class="status">در انتظار دریافت داده‌ها</div>
       <div id="moneyMetrics" class="grid"></div>
     </section>
 
     <section class="card">
-      <h2>۶. حجم معاملات و حجم غیرعادی</h2>
+      <h2>۷. حجم معاملات و حجم غیرعادی</h2>
       <div id="volumeMetrics" class="grid"></div>
       <canvas id="volumeChart" aria-label="نمودار حجم معاملات"></canvas>
       <p class="muted">میانگین حجم مرجع از جلسات قبل محاسبه می‌شود و حجم همان روز در میانگین خودش وارد نمی‌شود.</p>
     </section>
 
     <section class="card">
-      <h2>۷. نمودار روزانه قیمت</h2>
+      <h2>۸. نمودار روزانه قیمت</h2>
       <canvas id="priceChart" aria-label="نمودار روزانه قیمت"></canvas>
       <p class="muted">خط سفید: قیمت پایانی | خط آبی: میانگین ۲۰ روزه | خط زرد: میانگین ۵۰ روزه | نقاط و خط‌چین: اجزای الگو و خط گردن</p>
     </section>
 
     <section class="card">
-      <h2>۸. شاخص‌های تکنیکال</h2>
+      <h2>۹. شاخص‌های تکنیکال</h2>
       <div id="technicalMetrics" class="grid"></div>
       <div id="technicalSummary" class="status"></div>
     </section>
 
     <section class="card">
-      <h2>۹. بررسی الگوهای کلاسیک نمودار</h2>
+      <h2>۱۰. بررسی الگوهای کلاسیک نمودار</h2>
       <p class="muted">نقاط چرخش پس از دو جلسه تأیید می‌شوند و شکست پیش از زمان قابل‌شناسایی‌شدن ساختار، سیگنال تازه محسوب نمی‌شود. بسته به نوع الگو، خط محرک می‌تواند خط گردن یا مرز کانال/کنج/مثلث باشد؛ جهت شکست، تاریخ، قیمت پایانی و نسبت حجم نمایش داده می‌شود. آستانه حجم ۱٫۳ برابر در این نسخه آزمایشی است و هنوز با داده‌های بورس تهران کالیبره نشده است.</p>
       <div id="patternStatus" class="status">در انتظار تحلیل</div>
       <div id="patternResults"></div>
     </section>
 
     <section class="card">
-      <h2>۱۰. تاریخچه قیمت و حجم معاملات</h2>
+      <h2>۱۱. تاریخچه قیمت و حجم معاملات</h2>
       <div id="historySummary" class="muted"></div>
       <div class="tableWrap">
         <table>
@@ -246,14 +263,14 @@
   </div>
 
   <section class="card">
-    <h2>۱۱. دیده‌بان نمادها</h2>
+    <h2>۱۲. دیده‌بان نمادها</h2>
     <input id="watchInput" placeholder="نماد را وارد کنید">
     <button type="button" onclick="addWatch()">افزودن به دیده‌بان</button>
     <div id="watchList"></div>
   </section>
 
   <section class="card">
-    <h2>۱۲. محاسبه حجم معامله و ریسک</h2>
+    <h2>۱۳. محاسبه حجم معامله و ریسک</h2>
     <label for="capital">سرمایه (ریال)</label>
     <input id="capital" type="number" value="1000000000">
     <label for="risk">درصد ریسک</label>
@@ -267,13 +284,13 @@
   </section>
 
   <section class="card">
-    <h2>۱۳. یادداشت معاملات</h2>
+    <h2>۱۴. یادداشت معاملات</h2>
     <textarea id="notes" rows="4" style="width:100%;background:#0f1b2b;color:white;padding:10px" placeholder="یادداشت خود را بنویسید"></textarea>
     <button type="button" onclick="saveNotes()">ذخیره یادداشت</button>
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.0.7 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.0.8 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -1211,6 +1228,118 @@ function setStatus(id, text, type = '') {
 
 function sleep(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+const SELECTED_INDEX_CODES = new Set([
+  '32097828799138957', '5798407779416661', '67130298613737946',
+  '8384385859414435', '49579049405614711', '62752761908615603',
+  '71704855530629737'
+]);
+
+function indexPercent(row) {
+  const value = firstFinite(row, ['xVarIdxJRfV', 'percentageChange', 'changePercent']);
+  return value === null ? null : value;
+}
+
+function indexLevel(row) {
+  return firstFinite(row, ['xDrNivJIdx004', 'indexValue', 'value', 'lastIndex']);
+}
+
+async function loadIndustryIndices() {
+  const button = $('industryRefreshBtn');
+  button.disabled = true;
+  $('industryRows').replaceChildren();
+  $('industryDetailMetrics').replaceChildren();
+  $('industryMeta').textContent = '';
+  setStatus('industryStatus', 'در حال دریافت شاخص‌های صنعتی بورس و فرابورس...', 'warning');
+  try {
+    const settled = await Promise.allSettled([
+      api('/Index/GetIndexB1LastAll/All/1'),
+      api('/Index/GetIndexB1LastAll/All/2')
+    ]);
+    const all = [];
+    const errors = [];
+    for (let i = 0; i < settled.length; i++) {
+      if (settled[i].status === 'fulfilled') {
+        all.push(...responseArray(settled[i].value, ['indexB1']));
+      } else {
+        errors.push(i === 0 ? 'بورس' : 'فرابورس');
+      }
+    }
+    if (!all.length) throw new Error('فهرست شاخص‌های صنعتی از هر دو بازار دریافت نشد.');
+    const byCode = new Map();
+    all.forEach(row => {
+      const code = String(row?.insCode ?? '');
+      const name = normalizeFaText(row?.lVal30 ?? row?.lVal18AFC ?? '');
+      if (!/^\d{8,20}$/.test(code) || !name || SELECTED_INDEX_CODES.has(code)) return;
+      // Exclude obvious non-industry market-wide/selected indices by their names as a secondary guard.
+      if (/شاخص\s*(کل|قیمت|هم وزن|آزاد شناور|بازار اول|بازار دوم)/.test(name)) return;
+      const previous = byCode.get(code);
+      if (!previous || (indexPercent(row) !== null && indexPercent(previous) === null)) byCode.set(code, row);
+    });
+    const rows = [...byCode.values()].filter(row => indexLevel(row) !== null || indexPercent(row) !== null);
+    if (!rows.length) throw new Error('پاسخ دریافت شد، اما شاخص صنعتی قابل‌شناسایی در آن نبود.');
+    rows.sort((a,b) => (indexPercent(b) ?? -Infinity) - (indexPercent(a) ?? -Infinity));
+    window.industryIndexRows = rows;
+    rows.forEach((row, i) => {
+      const tr = document.createElement('tr');
+      const name = String(row.lVal30 || row.lVal18AFC || 'شاخص بدون نام');
+      const change = indexPercent(row);
+      const level = indexLevel(row);
+      const cells = [fa(i + 1,0), name, change === null ? 'نامشخص' : `${fa(change,2)}٪`, level === null ? 'نامشخص' : fa(level,2)];
+      cells.forEach((value, j) => {
+        const td = document.createElement('td');
+        td.textContent = value;
+        if (j === 2 && change !== null) td.className = change > 0 ? 'green' : change < 0 ? 'red' : '';
+        tr.appendChild(td);
+      });
+      const action = document.createElement('td');
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.textContent = 'تحلیل روند';
+      open.addEventListener('click', () => analyzeIndustryIndex(row));
+      action.appendChild(open);
+      tr.appendChild(action);
+      $('industryRows').appendChild(tr);
+    });
+    $('industryMeta').textContent = `شاخص‌های شناسایی‌شده: ${fa(rows.length,0)} | داده شاخص‌ها روزانه/آخرین به‌روزرسانی TSETMC است.${errors.length ? ` دریافت ناقص از: ${errors.join(' و ')}` : ''}`;
+    setStatus('industryStatus', 'فهرست شاخص‌های صنعتی دریافت شد. رتبه‌بندی بر اساس تغییر روزانه است و به‌تنهایی معیار انتخاب صنعت نیست.', errors.length ? 'warning' : 'success');
+  } catch (error) {
+    setStatus('industryStatus', `دریافت شاخص صنایع ناموفق بود: ${error.message}`, 'danger');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function analyzeIndustryIndex(row) {
+  const code = String(row?.insCode ?? '');
+  const name = String(row?.lVal30 || row?.lVal18AFC || 'شاخص صنعت');
+  $('industryDetailMetrics').replaceChildren();
+  setStatus('industryDetailStatus', `در حال دریافت تاریخچه ${name}...`, 'warning');
+  try {
+    if (!/^\d{8,20}$/.test(code)) throw new Error('شناسه شاخص معتبر نیست.');
+    const payload = await api(`/Index/GetIndexB2History/${code}`);
+    const history = normalizeIndexHistory(payload, code);
+    if (history.length < 20) throw new Error(`تاریخچه کافی نیست؛ فقط ${fa(history.length,0)} رکورد معتبر دریافت شد.`);
+    const indicators = calculateIndicators(history);
+    const ret20 = indexReturnPercent(history, 20);
+    const ret60 = indexReturnPercent(history, 60);
+    const last = history[history.length - 1];
+    const trend = indexLevelTrend(indicators);
+    $('industryDetailMetrics').replaceChildren(
+      metric('شاخص صنعت', name),
+      metric('آخرین تاریخ', dateText(last.dEven)),
+      metric('مقدار شاخص', fa(last.pClosing,2)),
+      metric('بازده ۲۰ جلسه', formatPercent(ret20)),
+      metric('بازده ۶۰ جلسه', formatPercent(ret60)),
+      metric('روند و میانگین‌ها', trend),
+      metric('RSI 14', indicators.rsi === null ? 'داده ناکافی' : fa(indicators.rsi,2)),
+      metric('MACD', indicators.macd === null ? 'داده ناکافی' : fa(indicators.macd,2))
+    );
+    setStatus('industryDetailStatus', 'تحلیل تاریخی شاخص صنعت دریافت شد. برای تأیید مناسب‌بودن گروه، قدرت نسبی در برابر شاخص کل و وضعیت بنیادی اعضای گروه نیز باید بررسی شود.', 'success');
+  } catch (error) {
+    setStatus('industryDetailStatus', `تحلیل شاخص صنعت کامل نشد: ${error.message}`, 'danger');
+  }
 }
 
 async function searchSymbol() {
