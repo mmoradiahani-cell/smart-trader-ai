@@ -1,11 +1,11 @@
- <!doctype html>
+  <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.0.10</title>
+  <title>Smart Trader AI v6.0.11</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -293,7 +293,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.0.10 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.0.11 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -1385,6 +1385,46 @@ function drawIndustryRelativeChart(rows) {
   ctx.fillText(lastLabel, Math.max(left, right - 75), height - 7);
 }
 
+function compareHistoryDateDiagnostics(industryHistory, marketHistory) {
+  const industryDates = new Set(industryHistory.map(item => item.dEven));
+  const marketDates = new Set(marketHistory.map(item => item.dEven));
+  const industryOnly = [...industryDates].filter(date => !marketDates.has(date)).sort();
+  const marketOnly = [...marketDates].filter(date => !industryDates.has(date)).sort();
+  const allHistories = [
+    { label: 'صنعت', rows: industryHistory },
+    { label: 'شاخص کل', rows: marketHistory }
+  ];
+  const gapReports = allHistories.map(({label, rows}) => {
+    const gaps = [];
+    let weekendDates = 0;
+    rows.forEach((item, index) => {
+      const d = item.dEven;
+      const weekday = new Date(Date.UTC(+d.slice(0,4), +d.slice(4,6)-1, +d.slice(6,8))).getUTCDay();
+      if (weekday === 5 || weekday === 6) weekendDates += 1;
+      if (index > 0) {
+        const prev = rows[index - 1].dEven;
+        const a = Date.UTC(+prev.slice(0,4), +prev.slice(4,6)-1, +prev.slice(6,8));
+        const b = Date.UTC(+d.slice(0,4), +d.slice(4,6)-1, +d.slice(6,8));
+        const days = Math.round((b-a)/86400000);
+        if (days > 4) gaps.push({ from: prev, to: d, days });
+      }
+    });
+    return { label, weekendDates, gaps };
+  });
+  const fmtDates = dates => dates.length
+    ? `${fa(dates.length,0)} مورد؛ نمونه: ${dates.slice(0,10).map(dateText).join('، ')}${dates.length > 10 ? ' ...' : ''}`
+    : 'هیچ موردی نیست';
+  const fmtGaps = report => report.gaps.length
+    ? `${fa(report.gaps.length,0)} فاصله بیش از ۴ روز؛ نمونه: ${report.gaps.slice(0,5).map(g => `${dateText(g.from)} تا ${dateText(g.to)} (${fa(g.days,0)} روز)`).join('؛ ')}`
+    : 'فاصله بیش از ۴ روز ندارد';
+  return {
+    industryOnlyText: fmtDates(industryOnly),
+    marketOnlyText: fmtDates(marketOnly),
+    industryGapText: `${fmtGaps(gapReports[0])} | تاریخ جمعه/شنبه: ${fa(gapReports[0].weekendDates,0)}`,
+    marketGapText: `${fmtGaps(gapReports[1])} | تاریخ جمعه/شنبه: ${fa(gapReports[1].weekendDates,0)}`
+  };
+}
+
 function historyDiagnosticText(history) {
   const d = history.diagnostics || {};
   const first = history.length ? history[0].dEven : '';
@@ -1416,6 +1456,7 @@ async function analyzeIndustryIndex(row) {
     const marketHistory = normalizeIndexHistory(marketPayload, marketCode);
     if (history.length < 20) throw new Error(`تاریخچه صنعت کافی نیست؛ ${fa(history.length,0)} رکورد معتبر.`);
     const common = commonIndustryMarketHistory(history, marketHistory);
+    const dateDiagnostics = compareHistoryDateDiagnostics(history, marketHistory);
     if (common.length < 21) throw new Error(`تاریخ مشترک صنعت و شاخص کل کافی نیست؛ فقط ${fa(common.length,0)} جلسه مشترک.`);
     const indicators = calculateIndicators(history);
     const ret20 = relativeReturnPercent(common, 'industry', 20);
@@ -1434,6 +1475,10 @@ async function analyzeIndustryIndex(row) {
       metric('کنترل تاریخچه صنعت', historyDiagnosticText(history)),
       metric('کنترل تاریخچه شاخص کل', historyDiagnosticText(marketHistory)),
       metric('تاریخ یکتای مشترک', `${fa(common.length,0)} | از ${dateText(common[0].dEven)} تا ${dateText(common[common.length - 1].dEven)}`),
+      metric('تاریخ‌های فقط در صنعت', dateDiagnostics.industryOnlyText),
+      metric('تاریخ‌های فقط در شاخص کل', dateDiagnostics.marketOnlyText),
+      metric('فاصله‌های تاریخ صنعت', dateDiagnostics.industryGapText),
+      metric('فاصله‌های تاریخ شاخص کل', dateDiagnostics.marketGapText),
       metric('بازده صنعت ۲۰ جلسه', formatPercent(ret20)),
       metric('بازده شاخص کل ۲۰ جلسه', formatPercent(market20)),
       metric('برتری نسبی ۲۰ جلسه', formatPercent(excess20), 'واحد درصد'),
