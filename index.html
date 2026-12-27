@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.0.8</title>
+  <title>Smart Trader AI v6.0.9</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -163,6 +163,9 @@
     <h3>تحلیل شاخص صنعت انتخاب‌شده</h3>
     <div id="industryDetailStatus" class="status">هنوز شاخص صنعتی انتخاب نشده است.</div>
     <div id="industryDetailMetrics" class="grid"></div>
+    <h3>نمودار قدرت نسبی صنعت در برابر شاخص کل</h3>
+    <canvas id="industryRelativeChart" aria-label="خط قدرت نسبی صنعت در برابر شاخص کل"></canvas>
+    <p class="muted"><small>خط از ۱۰۰ در ابتدای بازه مشترک شروع می‌شود؛ بالاتر از ۱۰۰ یعنی عملکرد صنعت بهتر از شاخص کل بوده است. محاسبه فقط روی تاریخ‌های مشترک انجام می‌شود.</small></p>
   </section>
 
   <section class="card">
@@ -290,7 +293,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.0.8 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.0.9 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -1311,32 +1314,100 @@ async function loadIndustryIndices() {
   }
 }
 
+function commonIndustryMarketHistory(industryHistory, marketHistory) {
+  const marketByDate = new Map(marketHistory.map(item => [item.dEven, item.pClosing]));
+  return industryHistory.filter(item => marketByDate.has(item.dEven))
+    .map(item => ({ dEven: item.dEven, industry: item.pClosing, market: marketByDate.get(item.dEven) }))
+    .sort((a, b) => Number(a.dEven) - Number(b.dEven));
+}
+
+function relativeSeries(rows) {
+  if (!rows.length || rows[0].industry <= 0 || rows[0].market <= 0) return [];
+  const base = rows[0].industry / rows[0].market;
+  return rows.map(item => ({ dEven: item.dEven, value: 100 * (item.industry / item.market) / base }));
+}
+
+function drawIndustryRelativeChart(rows) {
+  const canvas = $('industryRelativeChart');
+  const bounds = canvas.getBoundingClientRect();
+  const ratio = window.devicePixelRatio || 1;
+  const width = Math.max(300, bounds.width);
+  const height = Math.max(180, bounds.height);
+  canvas.width = width * ratio;
+  canvas.height = height * ratio;
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.fillStyle = '#0f1b2b'; ctx.fillRect(0, 0, width, height);
+  const data = rows.slice(-61);
+  if (data.length < 2) {
+    ctx.fillStyle = '#aab8ca'; ctx.font = '13px Tahoma'; ctx.fillText('داده مشترک کافی نیست', 12, 24);
+    return;
+  }
+  const values = data.map(x => x.value);
+  let min = Math.min(...values, 100), max = Math.max(...values, 100);
+  const pad = Math.max(1, (max - min) * .12); min -= pad; max += pad;
+  const left = 42, right = width - 12, top = 16, bottom = height - 28;
+  const y = v => bottom - (v - min) / (max - min || 1) * (bottom - top);
+  ctx.strokeStyle = '#52657d'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(left, y(100)); ctx.lineTo(right, y(100)); ctx.stroke();
+  ctx.fillStyle = '#aab8ca'; ctx.font = '11px Tahoma'; ctx.fillText('۱۰۰', 7, y(100) - 4);
+  ctx.strokeStyle = '#77e0a1'; ctx.lineWidth = 2; ctx.beginPath();
+  data.forEach((item, i) => {
+    const x = left + i / (data.length - 1) * (right - left);
+    if (i === 0) ctx.moveTo(x, y(item.value)); else ctx.lineTo(x, y(item.value));
+  });
+  ctx.stroke();
+  ctx.fillStyle = '#aab8ca'; ctx.fillText(dateText(data[0].dEven), left, height - 7);
+  const lastLabel = dateText(data[data.length - 1].dEven);
+  ctx.fillText(lastLabel, Math.max(left, right - 75), height - 7);
+}
+
 async function analyzeIndustryIndex(row) {
   const code = String(row?.insCode ?? '');
   const name = String(row?.lVal30 || row?.lVal18AFC || 'شاخص صنعت');
   $('industryDetailMetrics').replaceChildren();
-  setStatus('industryDetailStatus', `در حال دریافت تاریخچه ${name}...`, 'warning');
+  setStatus('industryDetailStatus', `در حال دریافت تاریخچه ${name} و شاخص کل...`, 'warning');
   try {
     if (!/^\d{8,20}$/.test(code)) throw new Error('شناسه شاخص معتبر نیست.');
-    const payload = await api(`/Index/GetIndexB2History/${code}`);
-    const history = normalizeIndexHistory(payload, code);
-    if (history.length < 20) throw new Error(`تاریخچه کافی نیست؛ فقط ${fa(history.length,0)} رکورد معتبر دریافت شد.`);
+    const catalog = await fetchMarketIndexCatalog();
+    const market = findMainMarketIndexes(catalog).main;
+    const marketCode = String(market.insCode);
+    const [industryPayload, marketPayload] = await Promise.all([
+      api(`/Index/GetIndexB2History/${code}`),
+      api(`/Index/GetIndexB2History/${marketCode}`)
+    ]);
+    const history = normalizeIndexHistory(industryPayload, code);
+    const marketHistory = normalizeIndexHistory(marketPayload, marketCode);
+    if (history.length < 20) throw new Error(`تاریخچه صنعت کافی نیست؛ ${fa(history.length,0)} رکورد معتبر.`);
+    const common = commonIndustryMarketHistory(history, marketHistory);
+    if (common.length < 21) throw new Error(`تاریخ مشترک صنعت و شاخص کل کافی نیست؛ فقط ${fa(common.length,0)} جلسه مشترک.`);
     const indicators = calculateIndicators(history);
-    const ret20 = indexReturnPercent(history, 20);
-    const ret60 = indexReturnPercent(history, 60);
-    const last = history[history.length - 1];
-    const trend = indexLevelTrend(indicators);
+    const ret20 = relativeReturnPercent(common, 'industry', 20);
+    const market20 = relativeReturnPercent(common, 'market', 20);
+    const ret60 = relativeReturnPercent(common, 'industry', 60);
+    const market60 = relativeReturnPercent(common, 'market', 60);
+    const excess20 = ret20 === null || market20 === null ? null : ret20 - market20;
+    const excess60 = ret60 === null || market60 === null ? null : ret60 - market60;
+    const rs = relativeSeries(common.slice(-61));
+    const rsNow = rs.length ? rs[rs.length - 1].value : null;
+    const last = common[common.length - 1];
     $('industryDetailMetrics').replaceChildren(
       metric('شاخص صنعت', name),
-      metric('آخرین تاریخ', dateText(last.dEven)),
-      metric('مقدار شاخص', fa(last.pClosing,2)),
-      metric('بازده ۲۰ جلسه', formatPercent(ret20)),
-      metric('بازده ۶۰ جلسه', formatPercent(ret60)),
-      metric('روند و میانگین‌ها', trend),
+      metric('آخرین تاریخ مشترک', dateText(last.dEven)),
+      metric('جلسات مشترک', fa(common.length,0)),
+      metric('بازده صنعت ۲۰ جلسه', formatPercent(ret20)),
+      metric('بازده شاخص کل ۲۰ جلسه', formatPercent(market20)),
+      metric('برتری نسبی ۲۰ جلسه', formatPercent(excess20), 'واحد درصد'),
+      metric('بازده صنعت ۶۰ جلسه', formatPercent(ret60)),
+      metric('بازده شاخص کل ۶۰ جلسه', formatPercent(market60)),
+      metric('برتری نسبی ۶۰ جلسه', formatPercent(excess60), 'واحد درصد'),
+      metric('شاخص قدرت نسبی نرمال‌شده', rsNow === null ? 'داده ناکافی' : fa(rsNow,2)),
+      metric('روند و میانگین‌ها', indexLevelTrend(indicators)),
       metric('RSI 14', indicators.rsi === null ? 'داده ناکافی' : fa(indicators.rsi,2)),
       metric('MACD', indicators.macd === null ? 'داده ناکافی' : fa(indicators.macd,2))
     );
-    setStatus('industryDetailStatus', 'تحلیل تاریخی شاخص صنعت دریافت شد. برای تأیید مناسب‌بودن گروه، قدرت نسبی در برابر شاخص کل و وضعیت بنیادی اعضای گروه نیز باید بررسی شود.', 'success');
+    drawIndustryRelativeChart(rs);
+    const note = excess20 === null ? ' | بازده نسبی ۲۰ جلسه داده کافی ندارد.' : excess20 > 0 ? ' | صنعت در ۲۰ جلسه از شاخص کل بهتر عمل کرده است.' : ' | صنعت در ۲۰ جلسه از شاخص کل ضعیف‌تر عمل کرده است.';
+    setStatus('industryDetailStatus', `مقایسه با شاخص کل بر اساس ${fa(common.length,0)} تاریخ مشترک انجام شد.${note} قدرت نسبی به‌تنهایی سیگنال خرید نیست.`, 'success');
   } catch (error) {
     setStatus('industryDetailStatus', `تحلیل شاخص صنعت کامل نشد: ${error.message}`, 'danger');
   }
