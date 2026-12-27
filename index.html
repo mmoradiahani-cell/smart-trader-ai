@@ -1,11 +1,11 @@
-      <!doctype html>
+       <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.1.0</title>
+  <title>Smart Trader AI v6.1.1</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -155,7 +155,7 @@
     <button id="industryAutoRankBtn" type="button" onclick="rankAllIndustries()">تحلیل و رتبه‌بندی خودکار همه صنایع</button>
     <div id="industryRankStatus" class="status" aria-live="polite">پس از دریافت فهرست صنایع، تحلیل خودکار را اجرا کنید.</div>
     <div id="industryRankMeta" class="muted"></div>
-    <div class="tableWrap"><table><thead><tr><th>رتبه</th><th>صنعت</th><th>بازده ۲۰ جلسه</th><th>برتری ۲۰ جلسه</th><th>برتری ۶۰ جلسه</th><th>قدرت نسبی</th><th>RSI</th><th>امتیاز</th></tr></thead><tbody id="industryRankRows"></tbody></table></div>
+    <div class="tableWrap"><table><thead><tr><th>رتبه</th><th>صنعت</th><th>بازده ۲۰ جلسه</th><th>برتری ۲۰ جلسه</th><th>برتری ۶۰ جلسه</th><th>قدرت نسبی</th><th>RSI</th><th>تاریخ مشترک</th><th>امتیاز</th></tr></thead><tbody id="industryRankRows"></tbody></table></div>
     <div id="industryTopPick" class="status"></div>
     <div id="industryStatus" class="status" aria-live="polite">برای دریافت فهرست صنایع، دکمه را بزنید.</div>
     <div id="industryMeta" class="muted"></div>
@@ -298,7 +298,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.1.0 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.1.1 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -1458,8 +1458,26 @@ function historyDiagnosticText(history) {
 
 function industryScorecard(row, history, marketHistory) {
   const common = commonIndustryMarketHistory(history, marketHistory);
+  if (!Array.isArray(history) || history.length < 201) {
+    return { ok: false, reason: `تاریخچه کمتر از ۲۰۱ جلسه (${history?.length || 0})` };
+  }
   if (common.length < 61) return { ok: false, reason: `تاریخ مشترک ناکافی (${common.length})` };
+  const recentCloses = common.slice(-61).map(item => item.industry);
+  if (new Set(recentCloses).size < 5) {
+    return { ok: false, reason: 'تاریخچه اخیر تقریباً بدون تغییر/تکراری است' };
+  }
+  const marketLastDate = marketHistory[marketHistory.length - 1]?.dEven;
+  const commonLastDate = common[common.length - 1]?.dEven;
+  const dateGap = marketLastDate && commonLastDate
+    ? Math.abs(Date.UTC(+commonLastDate.slice(0,4), +commonLastDate.slice(4,6)-1, +commonLastDate.slice(6,8)) -
+      Date.UTC(+marketLastDate.slice(0,4), +marketLastDate.slice(4,6)-1, +marketLastDate.slice(6,8))) / 86400000
+    : Infinity;
+  if (dateGap > 4) return { ok: false, reason: `تاریخ داده قدیمی‌تر از شاخص کل (${commonLastDate || 'نامشخص'})` };
   const indicators = calculateIndicators(history);
+  if ([indicators.ma20, indicators.ma50, indicators.ma200, indicators.rsi, indicators.macd, indicators.signal]
+      .some(value => value === null || !Number.isFinite(value))) {
+    return { ok: false, reason: 'داده کافی برای محاسبه کامل MA20/50/200، RSI یا MACD وجود ندارد' };
+  }
   const ret20 = relativeReturnPercent(common, 'industry', 20);
   const market20 = relativeReturnPercent(common, 'market', 20);
   const ret60 = relativeReturnPercent(common, 'industry', 60);
@@ -1566,12 +1584,12 @@ async function rankAllIndustries() {
         fa(index + 1, 0), `${item.name} (${item.row._marketFlow === 1 ? 'بورس' : 'فرابورس'})`,
         `${fa(item.ret20, 2)}٪`, `${fa(item.excess20, 2)}٪`,
         `${fa(item.excess60, 2)}٪`, fa(item.rs, 2),
-        item.rsi === null ? '—' : fa(item.rsi, 1), fa(item.score, 0)
+        item.rsi === null ? '—' : fa(item.rsi, 1), fa(item.commonCount, 0), fa(item.score, 0)
       ];
       values.forEach((value, cellIndex) => {
         const td = document.createElement('td');
         td.textContent = value;
-        if (cellIndex === 7) td.className = item.eligible ? 'green' : '';
+        if (cellIndex === 8) td.className = item.eligible ? 'green' : '';
         tr.appendChild(td);
       });
       tr.addEventListener('click', () => analyzeIndustryIndex(item.row));
@@ -1579,7 +1597,7 @@ async function rankAllIndustries() {
       $('industryRankRows').appendChild(tr);
     });
     const latestDates = [...new Set(results.map(item => item.lastDate))];
-    $('industryRankMeta').textContent = `تاریخ داده مشترک: ${latestDates.length === 1 ? dateText(latestDates[0]) : 'ناهمسان؛ در رتبه‌بندی باید احتیاط شود'} | تحلیل موفق: ${fa(results.length,0)} از ${fa(rows.length,0)} | ناموفق/داده ناکافی: ${fa(failures.length,0)} | امتیاز از ۱۰۰؛ معیار غربالگری آزمایشی و نه احتمال سود.`;
+    $('industryRankMeta').textContent = `تاریخ داده مشترک: ${latestDates.length === 1 ? dateText(latestDates[0]) : 'ناهمسان؛ در رتبه‌بندی باید احتیاط شود'} | تحلیل موفق: ${fa(results.length,0)} از ${fa(rows.length,0)} | ناموفق/داده ناکافی: ${fa(failures.length,0)} | فقط تاریخچه حداقل ۲۰۱ جلسه، تاریخ مشترک کافی و داده غیرتکراری پذیرفته می‌شود؛ امتیاز از ۱۰۰ و معیار غربالگری آزمایشی است، نه احتمال سود.`;
     const eligible = results.filter(item => item.eligible);
     const top = eligible[0];
     if (top) {
