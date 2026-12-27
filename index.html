@@ -1,11 +1,11 @@
-    <!doctype html>
+     <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.0.14</title>
+  <title>Smart Trader AI v6.0.15</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -293,7 +293,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.0.14 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.0.15 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -1300,9 +1300,14 @@ async function loadIndustryIndices() {
       const code = String(row?.insCode ?? '');
       const name = normalizeFaText(row?.lVal30 ?? row?.lVal18AFC ?? '');
       if (!/^\d{8,20}$/.test(code) || !name || SELECTED_INDEX_CODES.has(code)) return;
-      // Exclude only confirmed market-wide/selected indices; retain similarly named sector indices.
+      // Exclude confirmed broad-market, market-segment and selected indices.
+      // Keep genuine sector indices even when their names begin with "شاخص".
       if (/شاخص\s*(کل|هم وزن|آزاد شناور)/.test(name)) return;
       if (/^(بازار اول فرابورس|بازار دوم فرابورس|شاخص صنعت|شاخص\s*50\s*شرکت فعالتر|شاخص\s*30\s*شرکت بزرگ|شاخص بازده نقدی قیمت)$/.test(name)) return;
+      if (/^شاخص\s*قیمت\s*(هم وزن\s*)?فرابورس$/.test(name)) return;
+      if (/^شاخص\s*قیمت\s*50\s*شرکت$/.test(name)) return;
+      if (/^شاخص\s*بازار\s*(اول|دوم)(\s*(بورس|فرابورس))?$/.test(name)) return;
+      if (/^شاخص\s*ارکان\s*و\s*نهادهای\s*مالی$/.test(name)) return;
       const previous = byCode.get(code);
       if (!previous || (indexPercent(row) !== null && indexPercent(previous) === null)) byCode.set(code, row);
     });
