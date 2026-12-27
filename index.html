@@ -413,12 +413,27 @@ function findMainMarketIndexes(rows) {
 function normalizeIndexHistory(payload, requestedCode) {
   const raw = responseArray(payload, ['indexB2']);
   const byDate = new Map();
+  let matchingCode = 0;
+  let invalidDate = 0;
+  let invalidClose = 0;
+  let duplicateDateRows = 0;
   raw.forEach((row) => {
     if (!row || typeof row !== 'object') return;
     if (row.insCode != null && String(row.insCode) !== String(requestedCode)) return;
+    matchingCode += 1;
     const date = String(row.dEven || '');
     const close = number(row.xNivInuClMresIbs);
-    if (!/^\d{8}$/.test(date) || close <= 0) return;
+    if (!/^\d{8}$/.test(date)) { invalidDate += 1; return; }
+    const year = Number(date.slice(0, 4));
+    const month = Number(date.slice(4, 6));
+    const day = Number(date.slice(6, 8));
+    const check = new Date(Date.UTC(year, month - 1, day));
+    if (month < 1 || month > 12 || day < 1 ||
+        check.getUTCFullYear() !== year ||
+        check.getUTCMonth() !== month - 1 ||
+        check.getUTCDate() !== day) { invalidDate += 1; return; }
+    if (!(close > 0)) { invalidClose += 1; return; }
+    if (byDate.has(date)) duplicateDateRows += 1;
     byDate.set(date, {
       dEven: date,
       pClosing: close,
@@ -426,7 +441,16 @@ function normalizeIndexHistory(payload, requestedCode) {
       priceMin: number(row.xNivInuPbMresIbs) || close
     });
   });
-  return [...byDate.values()].sort((a, b) => Number(a.dEven) - Number(b.dEven));
+  const result = [...byDate.values()].sort((a, b) => Number(a.dEven) - Number(b.dEven));
+  result.diagnostics = {
+    rawCount: raw.length,
+    matchingCodeCount: matchingCode,
+    uniqueDateCount: result.length,
+    duplicateDateRows,
+    invalidDate,
+    invalidClose
+  };
+  return result;
 }
 
 function indexReturnPercent(history, sessions) {
@@ -1361,6 +1385,19 @@ function drawIndustryRelativeChart(rows) {
   ctx.fillText(lastLabel, Math.max(left, right - 75), height - 7);
 }
 
+function historyDiagnosticText(history) {
+  const d = history.diagnostics || {};
+  const first = history.length ? history[0].dEven : '';
+  const last = history.length ? history[history.length - 1].dEven : '';
+  let calendarDays = '—';
+  if (first && last) {
+    const a = Date.UTC(+first.slice(0,4), +first.slice(4,6)-1, +first.slice(6,8));
+    const b = Date.UTC(+last.slice(0,4), +last.slice(4,6)-1, +last.slice(6,8));
+    calendarDays = fa(Math.floor((b-a)/86400000)+1, 0);
+  }
+  return `خام: ${fa(d.rawCount ?? history.length,0)} | کد منطبق: ${fa(d.matchingCodeCount ?? history.length,0)} | تاریخ یکتا: ${fa(history.length,0)} | ردیف تکراری حذف‌شده: ${fa(d.duplicateDateRows ?? 0,0)} | تاریخ نامعتبر: ${fa(d.invalidDate ?? 0,0)} | قیمت نامعتبر: ${fa(d.invalidClose ?? 0,0)} | بازه تقویمی: ${calendarDays} روز`;
+}
+
 async function analyzeIndustryIndex(row) {
   const code = String(row?.insCode ?? '');
   const name = String(row?.lVal30 || row?.lVal18AFC || 'شاخص صنعت');
@@ -1394,6 +1431,9 @@ async function analyzeIndustryIndex(row) {
       metric('شاخص صنعت', name),
       metric('آخرین تاریخ مشترک', dateText(last.dEven)),
       metric('جلسات مشترک', fa(common.length,0)),
+      metric('کنترل تاریخچه صنعت', historyDiagnosticText(history)),
+      metric('کنترل تاریخچه شاخص کل', historyDiagnosticText(marketHistory)),
+      metric('تاریخ یکتای مشترک', `${fa(common.length,0)} | از ${dateText(common[0].dEven)} تا ${dateText(common[common.length - 1].dEven)}`),
       metric('بازده صنعت ۲۰ جلسه', formatPercent(ret20)),
       metric('بازده شاخص کل ۲۰ جلسه', formatPercent(market20)),
       metric('برتری نسبی ۲۰ جلسه', formatPercent(excess20), 'واحد درصد'),
