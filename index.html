@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.0.13</title>
+  <title>Smart Trader AI v6.0.14</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -293,7 +293,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.0.13 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.0.14 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -1288,7 +1288,8 @@ async function loadIndustryIndices() {
     const errors = [];
     for (let i = 0; i < settled.length; i++) {
       if (settled[i].status === 'fulfilled') {
-        all.push(...responseArray(settled[i].value, ['indexB1']));
+        const marketFlow = i === 0 ? 1 : 2;
+        all.push(...responseArray(settled[i].value, ['indexB1']).map(row => ({ ...row, _marketFlow: marketFlow })));
       } else {
         errors.push(i === 0 ? 'بورس' : 'فرابورس');
       }
@@ -1299,8 +1300,9 @@ async function loadIndustryIndices() {
       const code = String(row?.insCode ?? '');
       const name = normalizeFaText(row?.lVal30 ?? row?.lVal18AFC ?? '');
       if (!/^\d{8,20}$/.test(code) || !name || SELECTED_INDEX_CODES.has(code)) return;
-      // Exclude obvious non-industry market-wide/selected indices by their names as a secondary guard.
-      if (/شاخص\s*(کل|قیمت|هم وزن|آزاد شناور|بازار اول|بازار دوم)/.test(name)) return;
+      // Exclude only confirmed market-wide/selected indices; retain similarly named sector indices.
+      if (/شاخص\s*(کل|هم وزن|آزاد شناور)/.test(name)) return;
+      if (/^(بازار اول فرابورس|بازار دوم فرابورس|شاخص صنعت|شاخص\s*50\s*شرکت فعالتر|شاخص\s*30\s*شرکت بزرگ|شاخص بازده نقدی قیمت)$/.test(name)) return;
       const previous = byCode.get(code);
       if (!previous || (indexPercent(row) !== null && indexPercent(previous) === null)) byCode.set(code, row);
     });
@@ -1311,9 +1313,10 @@ async function loadIndustryIndices() {
     rows.forEach((row, i) => {
       const tr = document.createElement('tr');
       const name = String(row.lVal30 || row.lVal18AFC || 'شاخص بدون نام');
+      const marketLabel = row._marketFlow === 1 ? 'بورس' : row._marketFlow === 2 ? 'فرابورس' : 'نامشخص';
       const change = indexPercent(row);
       const level = indexLevel(row);
-      const cells = [fa(i + 1,0), name, change === null ? 'نامشخص' : `${fa(change,2)}٪`, level === null ? 'نامشخص' : fa(level,2)];
+      const cells = [fa(i + 1,0), `${name} (${marketLabel})`, change === null ? 'نامشخص' : `${fa(change,2)}٪`, level === null ? 'نامشخص' : fa(level,2)];
       cells.forEach((value, j) => {
         const td = document.createElement('td');
         td.textContent = value;
