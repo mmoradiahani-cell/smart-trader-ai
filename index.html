@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.0.6</title>
+  <title>Smart Trader AI v6.0.7</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -273,7 +273,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.0.6 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.0.7 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -570,12 +570,20 @@ function normalizeOrdinaryEquities(payload, targetDate) {
 }
 
 function normalizeMarketWatchEquities(payload, targetDate) {
-  // GetMarketWatch is a current market snapshot. Its rows do not consistently
-  // carry a per-instrument dEven; use MarketOverview's activity date as the
-  // timestamp for the snapshot, and only enforce a row date when one exists.
+  // TSETMC distinguishes instrument type (yVal) from market/board (flow).
+  // Only ordinary shares on TSE/IFB enter the primary market-breadth universe.
   const raw = responseArray(payload, ['marketwatch']);
   const rows = [];
   const seen = new Set();
+  const categoryStats = {
+    primary: { total: 0, active: 0 },
+    base: { total: 0, active: 0 },
+    sme: { total: 0, active: 0 },
+    rights: { total: 0, active: 0 },
+    funds: { total: 0, active: 0 },
+    derivatives: { total: 0, active: 0 },
+    other: { total: 0, active: 0 }
+  };
   const diagnostics = {
     rawCount: raw.length,
     validCode: 0,
@@ -587,7 +595,8 @@ function normalizeMarketWatchEquities(payload, targetDate) {
     missingQuote: 0,
     inactive: 0,
     validFlow: 0,
-    targetDate: String(targetDate)
+    targetDate: String(targetDate),
+    categoryStats
   };
 
   raw.forEach((row) => {
@@ -596,10 +605,9 @@ function normalizeMarketWatchEquities(payload, targetDate) {
     if (!/^\d{8,20}$/.test(code) || seen.has(code)) return;
     diagnostics.validCode += 1;
 
-    // yVal=300 is the instrument type for ordinary shares. flow identifies
-    // the market/board, not the asset type; do not confuse the two fields.
-    if (Number(row.yVal) !== 300) return;
-    diagnostics.commonStockType += 1;
+    const yVal = Number(row.yVal);
+    const flow = Number(row.flow);
+    if (Number.isFinite(flow)) diagnostics.validFlow += 1;
 
     const rawDate = row.dEven ?? row.DEven ?? row.date;
     const rowDateText = rawDate == null ? '' : String(rawDate).trim();
@@ -611,33 +619,41 @@ function normalizeMarketWatchEquities(payload, targetDate) {
       }
       diagnostics.dateMatched += 1;
     } else {
-      // Normal for this snapshot endpoint: no individual date is supplied.
       diagnostics.dateMissing += 1;
     }
 
-    const flow = Number(row.flow);
-    if (Number.isFinite(flow)) diagnostics.validFlow += 1;
-    const close = firstFinite(row, ['pClosing', 'pc', 'close']);
+    let category = 'other';
+    if ([300, 303, 307].includes(yVal) && [1, 2].includes(flow)) category = 'primary';
+    else if ([309, 310].includes(yVal) && flow === 4) category = 'base';
+    else if (yVal === 313 && flow === 2) category = 'sme';
+    else if ([400, 401, 403, 404].includes(yVal)) category = 'rights';
+    else if ([305, 315, 380].includes(yVal)) category = 'funds';
+    else if ([311, 312, 320, 321, 600, 601, 602, 603, 605].includes(yVal) || flow === 3) category = 'derivatives';
+    categoryStats[category].total += 1;
+    if (category === 'primary') diagnostics.commonStockType += 1;
+
+    const close = firstFinite(row, ['pcl', 'pClosing', 'close']);
     const priceChange = firstFinite(row, ['priceChange', 'priceChangeValue', 'change']);
     const previous = firstFinite(row, ['py', 'priceYesterday', 'yesterdayPrice'])
       ?? (close !== null && priceChange !== null ? close - priceChange : null);
-    const trades = firstFinite(row, ['zTotTran', 'ztt', 'tradeCount', 'transactionCount']);
-    const volume = firstFinite(row, ['qTotTran5J', 'qtj', 'tradeVolume', 'volume']) ?? 0;
-    const value = firstFinite(row, ['qTotCap', 'qtc', 'tradeValue', 'volumeValue']) ?? 0;
+    const trades = firstFinite(row, ['ztt', 'zTotTran', 'tradeCount', 'transactionCount']);
+    const volume = firstFinite(row, ['qtj', 'qTotTran5J', 'tradeVolume', 'volume']) ?? 0;
+    const value = firstFinite(row, ['qtc', 'qTotCap', 'tradeValue', 'volumeValue']) ?? 0;
+    const traded = (trades ?? 0) > 0 || volume > 0 || value > 0;
 
+    if (traded && close > 0 && previous > 0) categoryStats[category].active += 1;
     if (!(close > 0) || !(previous > 0)) {
-      diagnostics.missingQuote += 1;
+      if (category === 'primary') diagnostics.missingQuote += 1;
       return;
     }
-    if (!((trades ?? 0) > 0 || volume > 0 || value > 0)) {
-      diagnostics.inactive += 1;
+    if (!traded) {
+      if (category === 'primary') diagnostics.inactive += 1;
       return;
     }
 
+    if (category !== 'primary') return;
     diagnostics.activeQuote += 1;
-    const market = flow === 1 ? 'بورس'
-      : (flow === 2 || flow === 4 ? 'فرابورس'
-        : (flow === 19 ? 'بازار حرفه‌ای' : 'نامشخص'));
+    const market = flow === 1 ? 'بورس' : 'فرابورس';
     seen.add(code);
     rows.push({
       insCode: code,
@@ -647,7 +663,9 @@ function normalizeMarketWatchEquities(payload, targetDate) {
       volume,
       value,
       trades: trades ?? 0,
-      change: close - previous
+      change: close - previous,
+      yVal,
+      flow
     });
   });
   return { rows, diagnostics };
@@ -1055,6 +1073,22 @@ async function loadMarketOverview() {
         metric('تعداد معاملات سهام عادی', fa(breadth.totalTrades, 0), 'معامله'),
         metric('تقسیم بازار', `${fa(breadth.tse, 0)} بورس | ${fa(breadth.ifb, 0)} فرابورس`)
       );
+      const categoryStats = marketFeedDiagnostics?.categoryStats;
+      if (categoryStats) {
+        const categoryLabel = (key) => {
+          const item = categoryStats[key];
+          return item ? `${fa(item.active, 0)} فعال از ${fa(item.total, 0)}` : 'داده ناموجود';
+        };
+        $('marketBreadthMetrics').append(
+          metric('سهام پایه (بخش مستقل)', categoryLabel('base')),
+          metric('شرکت‌های کوچک و متوسط (بخش مستقل)', categoryLabel('sme')),
+          metric('حق‌تقدم (بخش مستقل)', categoryLabel('rights')),
+          metric('صندوق‌ها (بخش مستقل)', categoryLabel('funds')),
+          metric('اختیار و مشتقات (خارج از غربالگری سهام)', categoryLabel('derivatives'))
+        );
+      } else {
+        warnings.push('فید جایگزین بازار، کدهای YVal و Flow را ارائه نکرد؛ تفکیک سهام پایه، SME، حق‌تقدم، صندوق و مشتقات در این نوبت ممکن نشد.');
+      }
       if (breadth.total < 100) warnings.push('تعداد سهام عادی قابل‌محاسبه کمتر از حد انتظار است؛ پوشش داده باید بررسی شود.');
     } else {
       $('marketBreadthMetrics').replaceChildren(
