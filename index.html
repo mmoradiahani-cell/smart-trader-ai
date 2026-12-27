@@ -1,11 +1,11 @@
-  <!doctype html>
+   <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.0.11</title>
+  <title>Smart Trader AI v6.0.12</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -293,7 +293,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.0.11 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.0.12 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -1396,11 +1396,15 @@ function compareHistoryDateDiagnostics(industryHistory, marketHistory) {
   ];
   const gapReports = allHistories.map(({label, rows}) => {
     const gaps = [];
-    let weekendDates = 0;
+    let fridayDates = 0;
+    let saturdayDates = 0;
     rows.forEach((item, index) => {
       const d = item.dEven;
+      // dEven is Gregorian YYYYMMDD. getUTCDay(): 5=Friday, 6=Saturday.
+      // Saturday is a trading day in the Iranian market; report it separately.
       const weekday = new Date(Date.UTC(+d.slice(0,4), +d.slice(4,6)-1, +d.slice(6,8))).getUTCDay();
-      if (weekday === 5 || weekday === 6) weekendDates += 1;
+      if (weekday === 5) fridayDates += 1;
+      if (weekday === 6) saturdayDates += 1;
       if (index > 0) {
         const prev = rows[index - 1].dEven;
         const a = Date.UTC(+prev.slice(0,4), +prev.slice(4,6)-1, +prev.slice(6,8));
@@ -1409,7 +1413,7 @@ function compareHistoryDateDiagnostics(industryHistory, marketHistory) {
         if (days > 4) gaps.push({ from: prev, to: d, days });
       }
     });
-    return { label, weekendDates, gaps };
+    return { label, fridayDates, saturdayDates, gaps };
   });
   const fmtDates = dates => dates.length
     ? `${fa(dates.length,0)} مورد؛ نمونه: ${dates.slice(0,10).map(dateText).join('، ')}${dates.length > 10 ? ' ...' : ''}`
@@ -1420,8 +1424,8 @@ function compareHistoryDateDiagnostics(industryHistory, marketHistory) {
   return {
     industryOnlyText: fmtDates(industryOnly),
     marketOnlyText: fmtDates(marketOnly),
-    industryGapText: `${fmtGaps(gapReports[0])} | تاریخ جمعه/شنبه: ${fa(gapReports[0].weekendDates,0)}`,
-    marketGapText: `${fmtGaps(gapReports[1])} | تاریخ جمعه/شنبه: ${fa(gapReports[1].weekendDates,0)}`
+    industryGapText: `${fmtGaps(gapReports[0])} | تاریخ جمعه: ${fa(gapReports[0].fridayDates,0)} | تاریخ شنبه: ${fa(gapReports[0].saturdayDates,0)}`,
+    marketGapText: `${fmtGaps(gapReports[1])} | تاریخ جمعه: ${fa(gapReports[1].fridayDates,0)} | تاریخ شنبه: ${fa(gapReports[1].saturdayDates,0)}`
   };
 }
 
