@@ -1712,6 +1712,36 @@ async function searchSymbol() {
   }
 }
 
+async function fetchLiveStockSnapshot(instrumentCode) {
+  const path = '/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&paperTypes%5B0%5D=1&paperTypes%5B1%5D=2&paperTypes%5B2%5D=3&paperTypes%5B3%5D=4&paperTypes%5B4%5D=5&paperTypes%5B5%5D=6&paperTypes%5B6%5D=7&paperTypes%5B7%5D=8&paperTypes%5B8%5D=9&showTraded=false&withBestLimits=false&hEven=0&RefID=0';
+  const payload = await api(path);
+  const rows = responseArray(payload, ['marketwatch']);
+  const row = rows.find((item) => String(item?.insCode ?? item?.inscode ?? '') === String(instrumentCode));
+  if (!row) throw new Error('نماد در تصویر فعلی دیده‌بان بازار پیدا نشد.');
+
+  const close = firstFinite(row, ['pcl', 'pClosing', 'close']);
+  const last = firstFinite(row, ['pl', 'pDrCotVal', 'lastPrice', 'price']);
+  const low = firstFinite(row, ['pmin', 'priceMin', 'minPrice']);
+  const high = firstFinite(row, ['pmax', 'priceMax', 'maxPrice']);
+  const volume = firstFinite(row, ['qtj', 'qTotTran5J', 'tradeVolume']);
+  const value = firstFinite(row, ['qtc', 'qTotCap', 'tradeValue']);
+  const trades = firstFinite(row, ['ztt', 'zTotTran', 'tradeCount']);
+  const dateRaw = row.dEven ?? row.DEven ?? row.date ?? null;
+  const dateDigits = dateRaw == null ? '' : String(dateRaw).replace(/\D/g, '');
+  if (!(close > 0) && !(last > 0)) throw new Error('قیمت معتبر در فید فعلی دیده‌بان وجود ندارد.');
+  return {
+    close: close > 0 ? close : null,
+    last: last > 0 ? last : null,
+    low: low > 0 ? low : null,
+    high: high > 0 ? high : null,
+    volume: volume ?? null,
+    value: value ?? null,
+    trades: trades ?? null,
+    marketDate: /^\d{8}$/.test(dateDigits) && dateDigits !== '00000000' ? dateDigits : null,
+    receivedAt: new Date()
+  };
+}
+
 function clearStockPanels() {
   const ids = [
     'infoMetrics', 'priceMetrics', 'smartMetrics', 'flowRows', 'moneyMetrics',
@@ -1926,13 +1956,35 @@ async function loadStock(item) {
     $('entry').value = String(number(latest.pClosing));
     $('calcResult').textContent = `قیمت ورود برای محاسبه از قیمت پایانی ${fa(latest.pClosing, 0)} ریال در تاریخ ${dateText(latest.dEven)} پر شد؛ حد ضرر را تعیین کنید. این مقدار صرفاً پیش‌فرض ماشین‌حساب است، نه پیشنهاد خرید.`;
     $('priceMetrics').append(
-      metric('قیمت پایانی', fa(latest.pClosing, 0), 'ریال'),
-      metric('آخرین قیمت ثبت‌شده', fa(latest.pDrCotVal, 0), 'ریال'),
-      metric('کمترین روز', fa(latest.priceMin, 0), 'ریال'),
-      metric('بیشترین روز', fa(latest.priceMax, 0), 'ریال'),
-      metric('حجم معاملات', fa(latest.qTotTran5J, 0), 'سهم'),
-      metric('ارزش معاملات', toman(latest.qTotCap), 'تومان')
+      metric('قیمت پایانی آخرین رکورد روزانه', fa(latest.pClosing, 0), 'ریال'),
+      metric('آخرین قیمت ثبت‌شده در تاریخچه', fa(latest.pDrCotVal, 0), 'ریال'),
+      metric('کمترین روز (تاریخچه)', fa(latest.priceMin, 0), 'ریال'),
+      metric('بیشترین روز (تاریخچه)', fa(latest.priceMax, 0), 'ریال'),
+      metric('حجم روزانه (تاریخچه)', fa(latest.qTotTran5J, 0), 'سهم'),
+      metric('ارزش روزانه (تاریخچه)', toman(latest.qTotCap), 'تومان')
     );
+
+    // Live snapshot is displayed separately; it never enters daily-history indicators.
+    try {
+      const live = await fetchLiveStockSnapshot(instrumentCode);
+      const received = live.receivedAt.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      const marketDateLabel = live.marketDate ? dateText(live.marketDate) : 'تاریخ روز در پاسخ مشخص نیست';
+      $('priceDate').textContent = `آخرین رکورد تاریخچه: ${dateText(latest.dEven)} | تصویر فعلی دیده‌بان: ${marketDateLabel} | دریافت در ${received}`;
+      $('priceMetrics').append(
+        metric('قیمت پایانی فعلی دیده‌بان', live.close === null ? 'ناموجود' : fa(live.close, 0), 'ریال'),
+        metric('آخرین معامله در دیده‌بان', live.last === null ? 'ناموجود' : fa(live.last, 0), 'ریال'),
+        metric('کمترین فعلی', live.low === null ? 'ناموجود' : fa(live.low, 0), 'ریال'),
+        metric('بیشترین فعلی', live.high === null ? 'ناموجود' : fa(live.high, 0), 'ریال'),
+        metric('حجم فعلی روز', live.volume === null ? 'ناموجود' : fa(live.volume, 0), 'سهم'),
+        metric('ارزش فعلی روز', live.value === null ? 'ناموجود' : toman(live.value), 'تومان')
+      );
+      if (!live.marketDate) {
+        setStatus('moneyStatus', `تصویر فعلی دیده‌بان در ساعت ${received} دریافت شد، اما تاریخ روز در پاسخ API مشخص نبود. تاریخچه تحلیل همچنان تا ${dateText(latest.dEven)} است.`, 'warning');
+      }
+    } catch (liveError) {
+      $('priceDate').textContent = `آخرین رکورد تاریخچه: ${dateText(latest.dEven)} | دریافت تصویر فعلی بازار ناموفق بود.`;
+      setStatus('moneyStatus', `داده زنده نماد دریافت نشد: ${liveError.message} | اطلاعات تاریخچه تا ${dateText(latest.dEven)} است و به‌عنوان داده امروز تلقی نمی‌شود.`, 'warning');
+    }
 
     $('historySummary').textContent = `رکورد خام دریافتی: ${fa(rawPrices.length, 0)} | روزهای دارای معامله: ${fa(prices.length, 0)} | از ${dateText(prices[0].dEven)} تا ${dateText(latest.dEven)}`;
     renderHistory(prices);
