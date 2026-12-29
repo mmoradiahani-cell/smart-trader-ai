@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.26</title>
+  <title>Smart Trader AI v6.2.27</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -359,8 +359,8 @@
   </section>
 
   <section class="card" id="codalPilotPanel">
-    <h2>پایلوت استخراج بنیادی — فولاد</h2>
-    <p class="muted">این بخش فقط برای آزمون مسیر دریافت گزارش‌های کدال و صورت‌های مالی است. به رتبه‌بندی، امتیاز غربالگری، انتخاب نماد یا هشدارهای فعلی دست نمی‌زند و هیچ داده آزمایشی را وارد تصمیم معاملاتی نمی‌کند.</p>
+    <h2>پایلوت بنیادی — مرحله ۲: کنترل تازگی و صحت محتوا</h2>
+    <p class="muted">این بخش فقط مسیر کشف اطلاعیه، تازگی فهرست، هویت گزارش، محتوای صورت مالی و دریافت باینری پیوست را بررسی می‌کند. پاسخ HTTP موفق به معنی صحت ناشر یا داده نیست. به رتبه‌بندی، امتیاز غربالگری، انتخاب نماد یا هشدارهای فعلی دست نمی‌زند و هیچ داده آزمایشی را وارد تصمیم معاملاتی نمی‌کند.</p>
     <div class="grid">
       <div class="metric"><small>نماد آزمایشی</small><strong>فولاد</strong></div>
       <div class="metric"><small>شناسه یکتای TSETMC</small><strong>46348559193224090</strong></div>
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.26 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.27 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -5920,108 +5920,324 @@ async function codalPilotFetchText(url, timeoutMs = 16000) {
   }
 }
 
+function codalPilotRecordMeta(item) {
+  const value = (names) => codalPilotFirst(item, names);
+  return {
+    symbol: String(value(['symbol', 'Symbol', 'lVal18AFC']) || ''),
+    issuerName: String(value(['name', 'companyName', 'CompanyName', 'publisherName']) || ''),
+    title: String(value(['title', 'letterTitle', 'tseTitle', 'letterName', 'reportTitle']) || ''),
+    publishDateDEven: String(value(['publishDateTime_DEven']) || ''),
+    publishDateGregorian: String(value(['publishDateTime_Gregorian', 'publishDateTime', 'sentDateTime_Gregorian', 'sentDateTime']) || ''),
+    tracingNo: String(value(['tracingNo', 'TracingNo', 'tracingNO']) || ''),
+    mainTableRowID: String(value(['mainTableRowID', 'MainTableRowID']) || ''),
+    recordID: String(value(['id', 'ID']) || ''),
+    hasHtml: value(['hasHtmlReport', 'hasHtml']),
+    hasExcel: value(['hasExcelReport', 'hasExcel']),
+    hasPdf: value(['hasPDFReport', 'hasPdfReport', 'hasPdf']),
+    hasXml: value(['hasXMLReport', 'hasXml']),
+    attachmentID: value(['attachmentID', 'AttachmentID']),
+    contentType: String(value(['contentType', 'ContentType']) || ''),
+    fileName: String(value(['fileName', 'FileName']) || ''),
+    fileExtension: String(value(['fileExtension', 'FileExtension']) || '')
+  };
+}
+
+function codalPilotIsFooladIssuer(row) {
+  const symbol = normalizeFaText(String(row.symbol || '')).replace(/\s+/g, '');
+  const name = normalizeFaText(String(row.issuerName || '')).replace(/\s+/g, '');
+  return symbol === 'فولاد' || name.includes('فولادمبارکهاصفهان');
+}
+
+function codalPilotDateSortKey(row) {
+  const d = String(row.publishDateDEven || '').replace(/\D/g, '');
+  if (/^\d{8}$/.test(d)) return d;
+  const g = String(row.publishDateGregorian || '');
+  const m = g.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[1]}${m[2]}${m[3]}` : '';
+}
+
+function codalPilotXmlSummary(xmlText) {
+  const source = String(xmlText || '');
+  if (!source) return { xmlOk: false, reason: 'محتوای XML خالی است' };
+  const doc = new DOMParser().parseFromString(source, 'application/xml');
+  const parserError = doc.querySelector('parsererror');
+  if (parserError) return { xmlOk: false, reason: 'خطای تجزیه XML', parserMessage: String(parserError.textContent || '').slice(0, 180) };
+  const tag = (name) => String(doc.getElementsByTagName(name)[0]?.textContent || '').trim();
+  const tables = Array.from(doc.getElementsByTagName('table'));
+  return {
+    xmlOk: true,
+    periodEndToDate: tag('PeriodEndToDate'),
+    yearEndToDate: tag('YearEndToDate'),
+    period: tag('Period'),
+    audited: tag('IsAudited'),
+    tableCount: tables.length,
+    firstTables: tables.slice(0, 4).map((table, i) => ({
+      index: i,
+      rowCount: table.getElementsByTagName('tr').length,
+      firstRows: Array.from(table.getElementsByTagName('tr')).slice(0, 4).map(tr =>
+        Array.from(tr.children).map(cell => ({
+          id: cell.getAttribute('Id'),
+          value: String(cell.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 100)
+        }))
+      )
+    }))
+  };
+}
+
+async function codalPilotFetchBinary(path, timeoutMs = 22000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${API_BASE}${path}`, {
+      method: 'GET', cache: 'no-store', signal: controller.signal,
+      headers: { Accept: '*/*' }
+    });
+    const buffer = await response.arrayBuffer();
+    if (!response.ok) throw new Error(`HTTP ${response.status}; bytes=${buffer.byteLength}`);
+    const bytes = new Uint8Array(buffer);
+    const head = Array.from(bytes.slice(0, 12)).map(v => v.toString(16).padStart(2, '0')).join(' ');
+    const ascii = Array.from(bytes.slice(0, 12)).map(v => v >= 32 && v <= 126 ? String.fromCharCode(v) : '.').join('');
+    return {
+      ok: true,
+      status: response.status,
+      contentType: response.headers.get('content-type') || '',
+      contentDisposition: response.headers.get('content-disposition') || '',
+      byteLength: buffer.byteLength,
+      signatureHex: head,
+      signatureAscii: ascii,
+      looksLikePdf: bytes.length >= 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46,
+      looksLikeZip: bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b,
+      looksLikeOle: bytes.length >= 4 && bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0
+    };
+  } catch (error) {
+    if (error.name === 'AbortError') throw new Error('مهلت دریافت فایل پیوست تمام شد');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function runCodalPilot() {
   const runButton = $('codalPilotRunBtn');
   const status = $('codalPilotStatus');
   const output = $('codalPilotOutput');
   if (!runButton || !status || !output) return;
   runButton.disabled = true;
-  status.textContent = 'در حال دریافت داده‌های فولاد؛ این آزمایش چند درخواست محدود و فقط‌خواندنی دارد...';
+  status.textContent = 'در حال مقایسه فهرست اختصاصی و عمومی اطلاعیه‌ها و آزمایش دریافت محتوای واقعی...';
   output.textContent = 'شروع آزمایش...';
   const report = {
-    pilot: 'Smart Trader AI — Codal pilot',
-    version: 'v6.2.26-codal-pilot',
+    pilot: 'Smart Trader AI — Codal validation pilot',
+    version: 'v6.2.27-codal-validation-pilot',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
-    note: 'این خروجی تشخیصی است؛ تا زمان تطبیق با گزارش اصلی وارد امتیاز بنیادی یا رتبه‌بندی نمی‌شود.',
+    safety: 'تمام خروجی‌ها تشخیصی‌اند؛ تا تطبیق ناشر، دوره، تاریخ انتشار، واحد و نسخه گزارش وارد امتیاز بنیادی یا رتبه‌بندی نمی‌شوند.',
     checks: {}
   };
+  let attachmentCandidate = null;
   try {
-    // A) TSETMC prepared notices: existing discovery route, expanded to 100 rows for this isolated test.
-    let preparedPayload;
+    // A) Read a larger symbol-specific notice window and retain the publisher identity fields.
+    let specificRows = [];
     try {
-      preparedPayload = await api('/Codal/GetPreparedDataByInsCode/100/46348559193224090', 20000);
-      const preparedRows = responseArray(preparedPayload, ['preparedData']);
-      const mapped = preparedRows.map(item => ({
-        title: String(codalPilotFirst(item, ['title', 'letterTitle', 'tseTitle', 'letterName', 'reportTitle']) || ''),
-        publishDate: String(codalPilotFirst(item, ['publishDateTime_DEven', 'publishDateTime_Gregorian', 'publishDateTime', 'sentDateTime_Gregorian', 'sentDateTime', 'dEven']) || ''),
-        tracingNo: String(codalPilotFirst(item, ['tracingNo', 'TracingNo', 'tracingNO']) || ''),
-        hasExcel: codalPilotFirst(item, ['hasExcelReport', 'hasExcel']),
-        hasPdf: codalPilotFirst(item, ['hasPDFReport', 'hasPdfReport', 'hasPdf']),
-        raw: item
-      }));
-      const monthly = mapped.filter(row => /گزارش فعالیت ماهانه|فعالیت ماهانه/.test(normalizeFaText(row.title)))
-        .sort((a, b) => String(b.publishDate).localeCompare(String(a.publishDate)));
-      const latest = monthly[0] || mapped[0] || null;
-      report.checks.preparedData = {
-        ok: true, recordCount: mapped.length,
-        latestMonthlyReport: latest ? { title: latest.title, publishDate: latest.publishDate, tracingNo: latest.tracingNo, hasExcel: latest.hasExcel, hasPdf: latest.hasPdf } : null,
-        recentTitles: mapped.slice(0, 12).map(({ title, publishDate, tracingNo, hasExcel, hasPdf }) => ({ title, publishDate, tracingNo, hasExcel, hasPdf })),
-        firstRecordKeys: preparedRows[0] && typeof preparedRows[0] === 'object' ? Object.keys(preparedRows[0]) : []
+      const payload = await api('/Codal/GetPreparedDataByInsCode/500/46348559193224090', 22000);
+      specificRows = responseArray(payload, ['preparedData']).map(codalPilotRecordMeta);
+      const monthly = specificRows.filter(row => /گزارش فعالیت ماهانه|فعالیت ماهانه/.test(normalizeFaText(row.title)));
+      const ownMonthly = monthly.filter(codalPilotIsFooladIssuer).sort((a, b) => codalPilotDateSortKey(b).localeCompare(codalPilotDateSortKey(a)));
+      const latestMonthlyInWindow = monthly.slice().sort((a, b) => codalPilotDateSortKey(b).localeCompare(codalPilotDateSortKey(a)))[0] || null;
+      attachmentCandidate = ownMonthly[0] || latestMonthlyInWindow;
+      report.checks.specificPreparedData = {
+        transportOk: true,
+        returnedCount: specificRows.length,
+        latestMonthlyForFooladIssuer: ownMonthly[0] || null,
+        latestMonthlyAnyIssuerInResponse: latestMonthlyInWindow,
+        issuerMatchedMonthlyCount: ownMonthly.length,
+        recentRecords: specificRows.slice(0, 20),
+        warning: 'جدیدترین مورد در پاسخ این endpoint لزوماً جدیدترین اطلاعیه منتشرشده در کل کدال نیست.'
       };
-      report._latestTracingNo = latest?.tracingNo || '';
     } catch (error) {
-      report.checks.preparedData = { ok: false, error: error.message };
+      report.checks.specificPreparedData = { transportOk: false, error: error.message };
     }
 
-    // B) Experimental statement selectors. These calls are diagnostic only; their semantics must be proven from payloads.
+    await sleep(300);
+
+    // B) Compare with the global prepared-notice feed to detect missing recent records.
+    let globalRows = [];
+    try {
+      const payload = await api('/Codal/GetPreparedData/300', 22000);
+      globalRows = responseArray(payload, ['preparedData']).map(codalPilotRecordMeta);
+      const globalFoolad = globalRows.filter(codalPilotIsFooladIssuer);
+      const globalFooladMonthly = globalFoolad.filter(row => /گزارش فعالیت ماهانه|فعالیت ماهانه/.test(normalizeFaText(row.title)))
+        .sort((a, b) => codalPilotDateSortKey(b).localeCompare(codalPilotDateSortKey(a)));
+      const specificLatest = report.checks.specificPreparedData?.latestMonthlyForFooladIssuer || null;
+      const globalLatest = globalFooladMonthly[0] || null;
+      report.checks.globalPreparedData = {
+        transportOk: true,
+        returnedCount: globalRows.length,
+        fooladIssuerRecordCount: globalFoolad.length,
+        latestMonthlyForFooladIssuer: globalLatest,
+        recentFooladRecords: globalFoolad.slice(0, 20),
+        freshnessComparison: {
+          specificLatestDate: specificLatest ? codalPilotDateSortKey(specificLatest) : null,
+          globalLatestDate: globalLatest ? codalPilotDateSortKey(globalLatest) : null,
+          globalIsNewerThanSpecific: Boolean(globalLatest && (!specificLatest || codalPilotDateSortKey(globalLatest) > codalPilotDateSortKey(specificLatest)))
+        }
+      };
+      if (globalLatest && (!specificLatest || codalPilotDateSortKey(globalLatest) > codalPilotDateSortKey(specificLatest))) {
+        attachmentCandidate = globalLatest;
+      }
+    } catch (error) {
+      report.checks.globalPreparedData = { transportOk: false, error: error.message };
+    }
+
+    // C) Statement selectors: distinguish HTTP success from issuer/period validation.
     const selectors = ['6/6/0', '6/6/1', '6/6/2', '6/8/-1'];
     report.checks.statementContent = [];
     for (const selector of selectors) {
       try {
         const payload = await api(`/Codal/GetStatementContentByInsCode/${selector}/46348559193224090`, 18000);
-        report.checks.statementContent.push({ selector, ok: true, shape: codalPilotCompactShape(payload), preview: JSON.stringify(payload).slice(0, 2600) });
+        const entries = responseArray(payload, ['statemetnContent', 'statementContent']);
+        report.checks.statementContent.push({
+          selector,
+          transportOk: true,
+          returnedEntries: entries.length,
+          semanticVerification: 'not_verified',
+          samples: entries.slice(0, 5).map(item => ({
+            title: String(item.title || ''),
+            publishDateTime: item.publishDateTime_Gregorian || '',
+            publishDateDEven: item.publishDateTime_DEven || '',
+            reportSubType: item.reportSubType,
+            pageID: item.pageID,
+            xml: codalPilotXmlSummary(item.content)
+          })),
+          note: 'وجود پاسخ و رکورد برای این selector به‌تنهایی هویت ناشر یا صحت صورت مالی را اثبات نمی‌کند.'
+        });
       } catch (error) {
-        report.checks.statementContent.push({ selector, ok: false, error: error.message });
+        report.checks.statementContent.push({ selector, transportOk: false, error: error.message });
       }
       await sleep(250);
     }
 
-    // C) Attachment metadata via TSETMC, if a tracing number was received.
-    const tracingNo = report._latestTracingNo;
+    // D) Attachment metadata and actual binary download using TracingNo + RowOrder.
+    const tracingNo = attachmentCandidate?.tracingNo || '';
+    const mainTableRowID = attachmentCandidate?.mainTableRowID || '';
+    report.checks.selectedNoticeForFileTest = attachmentCandidate ? {
+      symbol: attachmentCandidate.symbol,
+      issuerName: attachmentCandidate.issuerName,
+      title: attachmentCandidate.title,
+      publishDateDEven: attachmentCandidate.publishDateDEven,
+      tracingNo: attachmentCandidate.tracingNo,
+      mainTableRowID: attachmentCandidate.mainTableRowID,
+      hasExcel: attachmentCandidate.hasExcel,
+      hasPdf: attachmentCandidate.hasPdf,
+      issuerMatch: codalPilotIsFooladIssuer(attachmentCandidate)
+    } : null;
+
     if (tracingNo) {
       try {
         const attachmentPayload = await api(`/Codal/GetFileAttachmentByTracingNo/${encodeURIComponent(tracingNo)}`, 18000);
         const attachments = responseArray(attachmentPayload, ['fileAttachment', 'attachments']);
-        report.checks.attachments = { ok: true, shape: codalPilotCompactShape(attachmentPayload), items: attachments.slice(0, 12).map(item => ({ id: item.id, fileName: item.fileName, fileExtension: item.fileExtension, rowOrder: item.rowOrder })) };
+        const attachmentChecks = [];
+        for (const item of attachments.slice(0, 3)) {
+          const meta = {
+            id: item.id,
+            fileName: item.fileName,
+            fileExtension: item.fileExtension,
+            tracingNo: item.tracingNo,
+            rowOrder: item.rowOrder,
+            mime: item.mime || '',
+            fileDataType: item.fileData === null ? 'null' : typeof item.fileData,
+            fileDataLength: typeof item.fileData === 'string' ? item.fileData.length : (item.fileData && item.fileData.byteLength) || null
+          };
+          try {
+            const binary = await codalPilotFetchBinary(`/Codal/GetAttachmentContentFileByTracingNoAndRowOrder/${encodeURIComponent(tracingNo)}/${encodeURIComponent(item.rowOrder)}`);
+            attachmentChecks.push({ ...meta, binary });
+          } catch (error) {
+            attachmentChecks.push({ ...meta, binary: { ok: false, error: error.message } });
+          }
+          await sleep(250);
+        }
+        report.checks.attachments = { transportOk: true, returnedCount: attachments.length, items: attachmentChecks };
       } catch (error) {
-        report.checks.attachments = { ok: false, error: error.message };
+        report.checks.attachments = { transportOk: false, error: error.message };
       }
 
-      // D) TracingNo -> LetterSerial bridge. This may fail because of CORS, network policy, or Codal anti-bot limits.
+      if (mainTableRowID) {
+        try {
+          const byRow = await api(`/Codal/GetFileAttachmentByMainTableRowId/${encodeURIComponent(mainTableRowID)}`, 18000);
+          const rows = responseArray(byRow, ['fileAttachment', 'attachments']);
+          report.checks.attachmentsByMainTableRowID = {
+            transportOk: true,
+            mainTableRowID,
+            returnedCount: rows.length,
+            items: rows.slice(0, 8).map(item => ({ id: item.id, fileName: item.fileName, fileExtension: item.fileExtension, rowOrder: item.rowOrder, mime: item.mime || '' }))
+          };
+        } catch (error) {
+          report.checks.attachmentsByMainTableRowID = { transportOk: false, mainTableRowID, error: error.message };
+        }
+      } else {
+        report.checks.attachmentsByMainTableRowID = { skipped: true, reason: 'mainTableRowID در رکورد انتخابی وجود نداشت.' };
+      }
+
+      // E) The CODAL search API may fail in browser fetch because of CORS or network restrictions.
       try {
         const searchUrl = `https://search.codal.ir/api/search/v2/q?TracingNo=${encodeURIComponent(tracingNo)}`;
         const codalSearch = await codalPilotFetchText(searchUrl, 16000);
         const serial = codalPilotExtractSerial(codalSearch.text);
-        report.checks.codalSearch = { ok: true, status: codalSearch.status, contentType: codalSearch.contentType, responsePreview: codalSearch.text.slice(0, 1400), letterSerialFound: Boolean(serial) };
+        report.checks.codalSearch = {
+          transportOk: true,
+          status: codalSearch.status,
+          contentType: codalSearch.contentType,
+          responsePreview: codalSearch.text.slice(0, 1000),
+          letterSerialFound: Boolean(serial)
+        };
         if (serial) {
-          report._letterSerial = serial;
           try {
-            const excelUrl = `https://excel.codal.ir/service/Excel/GetAll/${serial}/0`;
-            const excel = await codalPilotFetchText(excelUrl, 22000);
-            const tablePreview = codalPilotTablePreview(excel.text);
-            report.checks.excelReport = { ok: true, status: excel.status, contentType: excel.contentType, bytesAsText: excel.text.length, looksLikeHtml: /<html|<table/i.test(excel.text.slice(0, 2000)), tablePreview };
+            const excel = await codalPilotFetchText(`https://excel.codal.ir/service/Excel/GetAll/${serial}/0`, 22000);
+            report.checks.excelReport = {
+              transportOk: true,
+              status: excel.status,
+              contentType: excel.contentType,
+              bytesAsText: excel.text.length,
+              looksLikeHtml: /<html|<table/i.test(excel.text.slice(0, 2000)),
+              tablePreview: codalPilotTablePreview(excel.text)
+            };
           } catch (error) {
-            report.checks.excelReport = { ok: false, error: error.message };
+            report.checks.excelReport = { transportOk: false, error: error.message };
           }
         }
       } catch (error) {
-        report.checks.codalSearch = { ok: false, error: error.message, explanation: 'این خطا می‌تواند ناشی از CORS، محدودیت شبکه/جغرافیایی یا حفاظت ضدربات کدال باشد؛ به معنی نبود گزارش نیست.' };
+        report.checks.codalSearch = {
+          transportOk: false,
+          error: error.message,
+          explanation: 'Failed to fetch علت را به‌تنهایی مشخص نمی‌کند؛ CORS، DNS/TLS، محدودیت شبکه یا حفاظت ضدربات می‌توانند مطرح باشند.'
+        };
       }
     } else {
-      report.checks.attachments = { ok: false, skipped: true, reason: 'در پاسخ preparedData شناسه TracingNo پیدا نشد.' };
-      report.checks.codalSearch = { ok: false, skipped: true, reason: 'برای جست‌وجوی کدال به TracingNo نیاز است.' };
+      report.checks.attachments = { skipped: true, reason: 'هیچ رکورد دارای TracingNo برای آزمایش فایل پیدا نشد.' };
+      report.checks.attachmentsByMainTableRowID = { skipped: true };
+      report.checks.codalSearch = { skipped: true };
     }
 
-    delete report._latestTracingNo;
-    delete report._letterSerial;
-    const successes = Object.values(report.checks).filter(value => value && value.ok).length;
-    const statementSuccess = (report.checks.statementContent || []).filter(value => value.ok).length;
-    report.summary = `موفقیت: ${successes} بخش؛ پاسخ‌های statement: ${statementSuccess} از ${selectors.length}. این نتیجه فقط تشخیص مسیر است و به‌تنهایی صحت محاسبات بنیادی را ثابت نمی‌کند.`;
+    const statementTransport = report.checks.statementContent.filter(row => row.transportOk).length;
+    const statementEntries = report.checks.statementContent.reduce((sum, row) => sum + (row.returnedEntries || 0), 0);
+    const binaryOk = (report.checks.attachments?.items || []).filter(row => row.binary?.ok).length;
+    report.summary = {
+      specificNoticeCount: report.checks.specificPreparedData?.returnedCount ?? null,
+      globalNoticeCount: report.checks.globalPreparedData?.returnedCount ?? null,
+      statementTransportResponses: `${statementTransport}/${selectors.length}`,
+      statementRecordsReturned: statementEntries,
+      statementIssuerAndPeriodVerified: 0,
+      binaryAttachmentsDownloaded: binaryOk,
+      fundamentalScoringEnabled: false,
+      decision: 'هیچ داده این پایلوت وارد تحلیل بنیادی یا رتبه‌بندی نمی‌شود.'
+    };
+    const specificDate = report.checks.specificPreparedData?.latestMonthlyForFooladIssuer;
+    const globalDate = report.checks.globalPreparedData?.latestMonthlyForFooladIssuer;
+    const summaryText = `اطلاعیه اختصاصی: ${specificRows.length} رکورد؛ عمومی: ${globalRows.length} رکورد؛ پاسخ فنی صورت‌های مالی: ${statementTransport}/${selectors.length}؛ پیوست باینری دریافت‌شده: ${binaryOk}. صحت ناشر/دوره صورت‌های مالی هنوز تأیید نشده است.`;
+    report.summaryText = summaryText;
     output.textContent = JSON.stringify(report, null, 2);
-    status.textContent = report.summary;
-    status.className = `status ${report.checks.preparedData?.ok ? 'success' : 'warning'}`;
+    status.textContent = summaryText;
+    status.className = 'status warning';
   } catch (error) {
     report.fatalError = error.message || String(error);
     output.textContent = JSON.stringify(report, null, 2);
