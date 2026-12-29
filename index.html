@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.10</title>
+  <title>Smart Trader AI v6.2.11</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -325,7 +325,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.10 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.11 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -1941,6 +1941,9 @@ async function rankAllIndustries() {
       const preview = failures.slice(0, 5).map(item => `${item.name}: ${item.reason}`).join(' | ');
       $('industryRankMeta').textContent += ` | نمونه خطاها: ${preview}`;
     }
+    // Keep the detail panel synchronized with the top eligible industry;
+    // otherwise a previously clicked industry can remain visible after reranking.
+    if (top?.row) await analyzeIndustryIndex(top.row);
     return { results, eligible, top: top || null, failures };
   } catch (error) {
     setStatus('industryRankStatus', `رتبه‌بندی خودکار کامل نشد: ${error.message}`, 'danger');
@@ -4390,6 +4393,7 @@ async function runPool(items, concurrency, task, onProgress) {
 
 async function runFullMarketScan() {
   const button = $('autoScreenBtn');
+  let memberDiagnosticsSummary = '';
   button.disabled = true;
   $('autoScreenRows').replaceChildren();
   $('autoScreenMeta').textContent = '';
@@ -4440,7 +4444,8 @@ async function runFullMarketScan() {
     ];
     window.lastIndustryMemberDiagnostics = memberDiagnostics;
     const diagnosticsText = memberDiagnostics.map(formatIndustryMemberDiagnostic).join(' || ');
-    $('autoScreenMeta').textContent = `عیب‌یابی اعضای صنایع منتخب: ${diagnosticsText}`;
+    memberDiagnosticsSummary = `عیب‌یابی اعضای صنایع منتخب: ${diagnosticsText}`;
+    $('autoScreenMeta').textContent = memberDiagnosticsSummary;
     if (!members.length) throw new Error(`هیچ نماد عادی قابل‌استفاده‌ای از صنایع منتخب دریافت نشد. جزئیات دریافت: ${diagnosticsText}`);
     const smallUniverseNote = members.length < 5
       ? ` | دامنه کوچک (${fa(members.length, 0)} نماد معتبر)؛ غربالگری ادامه می‌یابد و هیچ حداقل ثابت ۵ نمادی اعمال نمی‌شود.`
@@ -4457,7 +4462,7 @@ async function runFullMarketScan() {
       .sort((a, b) => b.techScore - a.techScore || b.avgValue20 - a.avgValue20)
       .slice(0, 12);
     if (!technicalCandidates.length) {
-      $('autoScreenMeta').textContent = `نمادهای عضو صنایع منتخب: ${fa(members.length, 0)} | تحلیل موفق: ${fa(technical.results.length, 0)} | تاریخچه ناکافی/خطا: ${fa(technical.errors.length, 0)}`;
+      $('autoScreenMeta').textContent = `${memberDiagnosticsSummary} | نمادهای عضو صنایع منتخب: ${fa(members.length, 0)} | تحلیل موفق: ${fa(technical.results.length, 0)} | تاریخچه ناکافی/خطا: ${fa(technical.errors.length, 0)}`;
       $('autoScreenPick').textContent = 'هیچ نمادی شروط اولیه روند، مومنتوم و نقدشوندگی را نداشت.';
       stage('غربالگری تکنیکال کامل شد؛ نماد واجد شرایطی برای بررسی جریان پول پیدا نشد.', 'warning');
       return;
@@ -4470,7 +4475,7 @@ async function runFullMarketScan() {
     const moneyCandidates = moneyReadyCandidates.filter(item => item.smartEligible)
       .sort((a, b) => ((b.techScore * 0.55 + b.smartScore * 0.45) - (a.techScore * 0.55 + a.smartScore * 0.45)));
     if (!moneyCandidates.length) {
-      $('autoScreenMeta').textContent = `نامزد تکنیکال: ${fa(technicalCandidates.length, 0)} | داده پول حقیقی قابل‌محاسبه: ${fa(moneyReadyCandidates.length, 0)} | واجد شرط ورود پول: صفر | خطا/ناکافی: ${fa(money.errors.length, 0)}`;
+      $('autoScreenMeta').textContent = `${memberDiagnosticsSummary} | نمادهای عضو: ${fa(members.length, 0)} | تحلیل تکنیکال معتبر: ${fa(technical.results.length, 0)} | نامزد تکنیکال: ${fa(technicalCandidates.length, 0)} | داده پول حقیقی قابل‌محاسبه: ${fa(moneyReadyCandidates.length, 0)} | واجد شرط ورود پول: صفر | خطا/ناکافی: ${fa(money.errors.length, 0)}`;
       $('autoScreenPick').textContent = 'با وجود دریافت بخشی از داده‌های حقیقی/حقوقی، هیچ نمادی شروط ورود پول حقیقی و قدرت خریدار را هم‌زمان نداشت؛ هیچ نمادی منتخب نمی‌شود.';
       stage('شرط ورود پول حقیقی در هیچ نامزدی تأیید نشد؛ برنامه از معرفی نماد خودداری کرد.', 'warning');
       return;
@@ -4520,7 +4525,7 @@ async function runFullMarketScan() {
     const flowCoverageText = market.flow ? `پوشش جریان حقیقی کل بازار ${fa(market.flow.coverage, 1)}٪` : 'جریان حقیقی تجمیعی کل بازار در این اجرا ناموجود';
     const liveCount = finalRows.filter(item => item.liveReady).length;
     const liveTrendCount = finalRows.filter(item => item.liveReady && item.liveTrendConfirmed).length;
-    $('autoScreenMeta').textContent = `تاریخ مرجع شاخص‌ها: ${dateText(market.mainDate)} | زمان دریافت: ${new Date(market.receivedAt).toLocaleString('fa-IR')} | صنایع بررسی‌شده: ${fa(industryRows.length, 0)} | صنایع انتخاب‌شده: ${selectedIndustries.map(item => item.name).join('، ')} | اعضای یکتا: ${fa(members.length, 0)} | تاریخچه‌های تکنیکال معتبر: ${fa(technical.results.length, 0)} | نامزدهای دارای تاریخ/قیمت آنلاین تأییدشده: ${fa(liveCount, 0)} از ${fa(finalRows.length, 0)} | تأیید قیمت آنلاین بالای MA50 و MA200: ${fa(liveTrendCount, 0)} | ${flowCoverageText} | تاریخ آخرین رکورد روزانه نامزد اول: ${dateText(latestDate)}.`;
+    $('autoScreenMeta').textContent = `${memberDiagnosticsSummary} | تاریخ مرجع شاخص‌ها: ${dateText(market.mainDate)} | زمان دریافت: ${new Date(market.receivedAt).toLocaleString('fa-IR')} | صنایع بررسی‌شده: ${fa(industryRows.length, 0)} | صنایع انتخاب‌شده: ${selectedIndustries.map(item => item.name).join('، ')} | اعضای یکتا: ${fa(members.length, 0)} | تاریخچه‌های تکنیکال معتبر: ${fa(technical.results.length, 0)} | نامزدهای دارای تاریخ/قیمت آنلاین تأییدشده: ${fa(liveCount, 0)} از ${fa(finalRows.length, 0)} | تأیید قیمت آنلاین بالای MA50 و MA200: ${fa(liveTrendCount, 0)} | ${flowCoverageText} | تاریخ آخرین رکورد روزانه نامزد اول: ${dateText(latestDate)}.`;
     const marketCaution = defensiveMarket ? 'بازار در وضعیت روندی احتیاطی/نزولی است. ' : '';
     if (!top) {
       $('autoScreenPick').textContent = liveCount
