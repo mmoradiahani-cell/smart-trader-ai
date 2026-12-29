@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.3</title>
+  <title>Smart Trader AI v6.2.4</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -214,8 +214,15 @@
     </section>
 
     <section class="card">
-      <h2>۵. تشخیص احتمالی ورود و خروج پول هوشمند</h2>
-      <p class="muted">خالص ارزش خرید حقیقی نسبت به ارزش معاملات همان سهم سنجیده می‌شود؛ مبلغ خام ورود پول به‌تنهایی معیار تصمیم نیست.</p>
+      <h2>۵. جریان حقیقی/حقوقی آنلاین و تحلیل تاریخی پول هوشمند</h2>
+      <h3>تصویر جاری حقیقی و حقوقی TSETMC</h3>
+      <p class="muted">این بخش از snapshot جاری ClientType استفاده می‌کند. API فعلی حجم و تعداد خریداران/فروشندگان را ارائه می‌دهد؛ ارزش خالص پول فقط در صورت وجود فیلد ارزش واقعی نمایش داده می‌شود، وگرنه برآورد تقریبی جداگانه خواهد بود.</p>
+      <div id="liveFlowStatus" class="status" aria-live="polite">در انتظار دریافت تصویر جاری حقیقی/حقوقی</div>
+      <div id="liveFlowMetrics" class="grid"></div>
+      <p class="muted"><small>قدرت خریدار حقیقی = میانگین حجم خرید هر کد حقیقی ÷ میانگین حجم فروش هر کد حقیقی. برآورد ارزش خالص، در صورت نبود ارزش واقعی API، از ضرب خالص حجم حقیقی در آخرین قیمت آنلاین به دست می‌آید و ارزش واقعی معاملات نیست.</small></p>
+      <hr>
+      <h3>تحلیل تاریخی پول هوشمند (جلسات کامل روزانه)</h3>
+      <p class="muted">امتیاز و نسبت جریان پول این قسمت فقط بر اساس تاریخچه روزانه کامل و داده‌های حقیقی/حقوقی هم‌تاریخ محاسبه می‌شوند؛ تصویر لحظه‌ای به‌اشتباه به‌عنوان یک روز کامل وارد این امتیاز نمی‌شود.</p>
       <div id="smartSignal" class="status" aria-live="polite">در انتظار دریافت داده‌ها</div>
       <div id="smartMetrics" class="grid"></div>
       <div id="smartExplanation" class="muted"></div>
@@ -239,7 +246,7 @@
     </section>
 
     <section class="card">
-      <h2>۶. قدرت خریدار و فروشنده حقیقی</h2>
+      <h2>۶. قدرت خریدار و فروشنده حقیقی در آخرین جلسه کامل روزانه</h2>
       <div id="moneyDate" class="muted"></div>
       <div id="moneyStatus" class="status">در انتظار دریافت داده‌ها</div>
       <div id="moneyMetrics" class="grid"></div>
@@ -316,7 +323,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.3 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.4 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -1994,16 +2001,168 @@ async function fetchLiveStockSnapshot(instrumentCode, marketIndex = null) {
 
 function clearStockPanels() {
   const ids = [
-    'infoMetrics', 'priceMetrics', 'smartMetrics', 'flowRows', 'moneyMetrics',
-    'volumeMetrics', 'technicalMetrics', 'historyRows', 'patternResults', 'liveQuoteStatus', 'liveQuoteDiagnostics'
+    'infoMetrics', 'priceMetrics', 'liveFlowMetrics', 'smartMetrics', 'flowRows', 'moneyMetrics',
+    'volumeMetrics', 'technicalMetrics', 'historyRows', 'patternResults', 'liveQuoteStatus', 'liveQuoteDiagnostics', 'liveFlowStatus'
   ];
   ids.forEach((id) => $(id).replaceChildren());
   $('smartExplanation').textContent = '';
   setStatus('liveQuoteStatus', 'در حال دریافت آخرین مظنه و زمان رویداد از TSETMC...', 'warning');
+  setStatus('liveFlowStatus', 'در حال دریافت تصویر جاری حقیقی/حقوقی...', 'warning');
   setStatus('smartSignal', 'در حال دریافت اطلاعات...');
   setStatus('moneyStatus', 'در حال دریافت اطلاعات...');
   setStatus('technicalSummary', 'در حال محاسبه...');
   setStatus('patternStatus', 'در حال بررسی الگوها...');
+}
+
+function unwrapCurrentClientType(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+  let value = payload.clientType ?? payload.ClientType ?? payload.clienttype ?? null;
+  if (Array.isArray(value)) value = value[0] ?? null;
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  if (['buy_I_Volume', 'buy_CountI', 'sell_I_Volume', 'sell_CountI']
+      .some((key) => Object.prototype.hasOwnProperty.call(payload, key))) return payload;
+  return null;
+}
+
+function normalizeCurrentClientType(payload, instrumentCode) {
+  const row = unwrapCurrentClientType(payload);
+  if (!row) throw new Error('ساختار پاسخ ClientType جاری قابل شناسایی نیست.');
+
+  const returnedCode = String(row.insCode ?? row.inscode ?? '');
+  if (/^\d{8,20}$/.test(returnedCode) && !/^0+$/.test(returnedCode)
+      && returnedCode !== String(instrumentCode)) {
+    throw new Error('کد نماد در پاسخ حقیقی/حقوقی جاری با نماد درخواستی مغایرت دارد.');
+  }
+
+  const buyIndividualVolume = firstFinite(row, ['buy_I_Volume', 'buy_IVolume']);
+  const sellIndividualVolume = firstFinite(row, ['sell_I_Volume', 'sell_IVolume']);
+  const buyLegalVolume = firstFinite(row, ['buy_N_Volume', 'buy_NVolume']);
+  const sellLegalVolume = firstFinite(row, ['sell_N_Volume', 'sell_NVolume']);
+  const buyIndividualCount = firstFinite(row, ['buy_CountI', 'buy_I_Count', 'buyCountI']);
+  const sellIndividualCount = firstFinite(row, ['sell_CountI', 'sell_I_Count', 'sellCountI']);
+  const buyLegalCount = firstFinite(row, ['buy_CountN', 'buy_N_Count', 'buyCountN']);
+  const sellLegalCount = firstFinite(row, ['sell_CountN', 'sell_N_Count', 'sellCountN']);
+
+  const requiredVolumes = [buyIndividualVolume, sellIndividualVolume, buyLegalVolume, sellLegalVolume];
+  if (requiredVolumes.some((value) => value === null || value < 0)) {
+    throw new Error('فیلدهای حجم خرید/فروش حقیقی و حقوقی در پاسخ جاری کامل یا معتبر نیستند.');
+  }
+
+  const totalBuyVolume = buyIndividualVolume + buyLegalVolume;
+  const totalSellVolume = sellIndividualVolume + sellLegalVolume;
+  if (totalBuyVolume <= 0 && totalSellVolume <= 0) {
+    throw new Error('پاسخ ClientType جاری صفر است؛ احتمالاً بازار خارج از ساعت معامله است یا snapshot هنوز به‌روزرسانی نشده است.');
+  }
+
+  const exactBuyValue = firstFinite(row, ['buy_I_Value']);
+  const exactSellValue = firstFinite(row, ['sell_I_Value']);
+  const exactValueAvailable = exactBuyValue !== null && exactSellValue !== null;
+  const snapshotDate = normalizeLiveMarketDate(row.recDate ?? row.dEven ?? row.date);
+  const snapshotTime = normalizeLiveMarketTime(row.hEven ?? row.HEven ?? row.time);
+
+  return {
+    instrumentCode: String(instrumentCode),
+    buyIndividualVolume,
+    sellIndividualVolume,
+    buyLegalVolume,
+    sellLegalVolume,
+    buyIndividualCount,
+    sellIndividualCount,
+    buyLegalCount,
+    sellLegalCount,
+    totalBuyVolume,
+    totalSellVolume,
+    netIndividualVolume: buyIndividualVolume - sellIndividualVolume,
+    netLegalVolume: buyLegalVolume - sellLegalVolume,
+    exactNetIndividualValue: exactValueAvailable ? exactBuyValue - exactSellValue : null,
+    exactValueAvailable,
+    snapshotDate,
+    snapshotTime,
+    rawKeys: Object.keys(row)
+  };
+}
+
+async function fetchLiveClientTypeSnapshot(instrumentCode) {
+  const payload = await api(`/ClientType/GetClientType/${encodeURIComponent(String(instrumentCode))}/1/0`, 15000);
+  const normalized = normalizeCurrentClientType(payload, instrumentCode);
+  return { ...normalized, receivedAt: new Date() };
+}
+
+function renderLiveClientTypeSnapshot(snapshot, liveQuote, latestDaily, error = null) {
+  $('liveFlowMetrics').replaceChildren();
+  if (!snapshot) {
+    setStatus('liveFlowStatus', `تصویر جاری حقیقی/حقوقی دریافت نشد: ${error?.message || 'خطای نامشخص'}. داده روزانه قبلی در بخش تاریخی باقی می‌ماند و به‌عنوان داده لحظه‌ای نمایش داده نمی‌شود.`, 'warning');
+    return;
+  }
+
+  const quoteDate = normalizeLiveMarketDate(liveQuote?.marketDate);
+  const quoteTime = liveQuote?.marketTime || null;
+  const quoteDateValid = Boolean(quoteDate && quoteTime && latestDaily
+    && Number(quoteDate) >= Number(latestDaily.dEven));
+  const explicitSnapshotDateMatches = !snapshot.snapshotDate || !quoteDate || snapshot.snapshotDate === quoteDate;
+  const marketVolume = number(liveQuote?.volume);
+  const tolerance = Math.max(1, marketVolume * 0.01);
+  const buyReconciles = marketVolume > 0 && Math.abs(snapshot.totalBuyVolume - marketVolume) <= tolerance;
+  const sellReconciles = marketVolume > 0 && Math.abs(snapshot.totalSellVolume - marketVolume) <= tolerance;
+  const volumeReconciles = buyReconciles && sellReconciles;
+  const lastPrice = number(liveQuote?.last) > 0 ? number(liveQuote.last) : number(liveQuote?.close);
+  const avgBuyPerInvestor = snapshot.buyIndividualCount > 0
+    ? snapshot.buyIndividualVolume / snapshot.buyIndividualCount : null;
+  const avgSellPerInvestor = snapshot.sellIndividualCount > 0
+    ? snapshot.sellIndividualVolume / snapshot.sellIndividualCount : null;
+  const buyerPower = avgBuyPerInvestor !== null && avgSellPerInvestor > 0
+    ? avgBuyPerInvestor / avgSellPerInvestor : null;
+  const netRealVolumePct = marketVolume > 0
+    ? snapshot.netIndividualVolume / marketVolume * 100 : null;
+  const estimatedNetValue = !snapshot.exactValueAvailable && lastPrice > 0
+    ? snapshot.netIndividualVolume * lastPrice : null;
+  const exactNetValue = snapshot.exactValueAvailable ? snapshot.exactNetIndividualValue : null;
+
+  const dataDateValid = quoteDateValid && explicitSnapshotDateMatches;
+  const canTreatAsLive = dataDateValid && volumeReconciles;
+  const receiveTime = snapshot.receivedAt instanceof Date
+    ? snapshot.receivedAt.toLocaleTimeString('fa-IR', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : 'نامشخص';
+  const eventText = quoteDate
+    ? `${dateText(quoteDate)} ساعت ${quoteTime || 'زمان نامشخص'}`
+    : 'تاریخ/ساعت رویداد قیمت تأیید نشد';
+
+  $('liveFlowMetrics').append(
+    metric('خالص حجم حقیقی آنلاین', fa(snapshot.netIndividualVolume, 0), 'سهم'),
+    metric('نسبت خالص حجم حقیقی به حجم فید', netRealVolumePct === null ? 'نامشخص' : `${fa(netRealVolumePct, 2)}٪`),
+    metric('قدرت خریدار حقیقی آنلاین', buyerPower === null ? 'داده ناکافی' : fa(buyerPower, 2)),
+    metric('خریداران حقیقی', snapshot.buyIndividualCount === null ? 'ناموجود' : fa(snapshot.buyIndividualCount, 0), 'کد'),
+    metric('فروشندگان حقیقی', snapshot.sellIndividualCount === null ? 'ناموجود' : fa(snapshot.sellIndividualCount, 0), 'کد'),
+    metric('خالص حجم حقوقی آنلاین', fa(snapshot.netLegalVolume, 0), 'سهم'),
+    metric('تطبیق حجم خرید با کل فید', marketVolume > 0 ? (buyReconciles ? 'سازگار' : 'نیازمند بررسی') : 'حجم فید ناموجود'),
+    metric('تطبیق حجم فروش با کل فید', marketVolume > 0 ? (sellReconciles ? 'سازگار' : 'نیازمند بررسی') : 'حجم فید ناموجود')
+  );
+
+  if (snapshot.exactValueAvailable) {
+    $('liveFlowMetrics').append(metric('خالص ارزش حقیقی آنلاین (API)', toman(exactNetValue), 'تومان'));
+  } else if (estimatedNetValue !== null) {
+    $('liveFlowMetrics').append(metric('برآورد تقریبی ارزش خالص حقیقی', toman(estimatedNetValue), 'تومان'));
+  } else {
+    $('liveFlowMetrics').append(metric('ارزش خالص حقیقی آنلاین', 'در API فعلی موجود نیست'));
+  }
+
+  const dateNote = snapshot.snapshotDate
+    ? ` | تاریخ داخل پاسخ ClientType: ${dateText(snapshot.snapshotDate)}`
+    : ' | پاسخ ClientType ساعت/تاریخ مستقل ندارد؛ زمان رویداد مظنه به‌عنوان مرجع نمایش داده شده است';
+  const estimateNote = snapshot.exactValueAvailable
+    ? ' | ارزش خرید/فروش حقیقی مستقیماً از API دریافت شد'
+    : ' | ارزش خالص نمایش‌داده‌شده برآوردی است، نه ارزش واقعی معامله حقیقی';
+
+  if (canTreatAsLive) {
+    setStatus('liveFlowStatus', `تصویر جاری حقیقی/حقوقی دریافت شد | رویداد مرجع قیمت: ${eventText} | دریافت snapshot: ${receiveTime} به وقت تهران${dateNote}${estimateNote}. تطبیق حجم خرید و فروش با حجم فید در محدوده ۱٪ است؛ این داده برای مشاهده لحظه‌ای است و به امتیاز تاریخی پول هوشمند اضافه نشده است.`, 'success');
+  } else {
+    const reasons = [];
+    if (!quoteDateValid) reasons.push('تاریخ/ساعت قیمت جاری با تاریخچه روزانه قابل تأیید نیست');
+    if (!explicitSnapshotDateMatches) reasons.push('تاریخ snapshot حقیقی/حقوقی با رویداد قیمت یکسان نیست');
+    if (!buyReconciles) reasons.push('حجم خرید حقیقی+حقوقی با حجم فید تطبیق ندارد');
+    if (!sellReconciles) reasons.push('حجم فروش حقیقی+حقوقی با حجم فید تطبیق ندارد');
+    setStatus('liveFlowStatus', `داده ClientType دریافت شد، اما برای استفاده به‌عنوان تصویر لحظه‌ای تأیید کامل نشد: ${reasons.join('؛ ')}. ارقام فقط جهت مشاهده‌اند و نباید مبنای سیگنال یا امتیاز قرار گیرند. رویداد مرجع قیمت: ${eventText} | دریافت snapshot: ${receiveTime}${dateNote}${estimateNote}.`, 'warning');
+  }
 }
 
 function normalizeClientRows(rawRows, instrumentCode) {
@@ -2193,6 +2352,10 @@ async function loadStock(item) {
     const livePromise = fetchLiveStockSnapshot(instrumentCode)
       .then((data) => ({ data, error: null, attemptedAt: liveRequestStartedAt }))
       .catch((error) => ({ data: null, error, attemptedAt: liveRequestStartedAt }));
+    const liveClientTypeStartedAt = new Date();
+    const liveClientTypePromise = fetchLiveClientTypeSnapshot(instrumentCode)
+      .then((data) => ({ data, error: null, attemptedAt: liveClientTypeStartedAt }))
+      .catch((error) => ({ data: null, error, attemptedAt: liveClientTypeStartedAt }));
     const historyResponse = await api(`/ClosingPrice/GetClosingPriceDailyList/${instrumentCode}/365`);
     const rawPrices = Array.isArray(historyResponse.closingPriceDaily) ? historyResponse.closingPriceDaily : [];
     const prices = rawPrices
@@ -2209,6 +2372,8 @@ async function loadStock(item) {
     const latest = prices[prices.length - 1];
     const liveOutcome = await livePromise;
     const live = liveOutcome.data;
+    const liveClientTypeOutcome = await liveClientTypePromise;
+    renderLiveClientTypeSnapshot(liveClientTypeOutcome.data, live, latest, liveClientTypeOutcome.error);
     const diagnosticDetails = live?.diagnostics || window.lastLiveQuoteDiagnostics || null;
     $('liveQuoteDiagnostics').textContent = summarizeLiveQuoteDiagnostics(diagnosticDetails);
     const receivedAt = live?.receivedAt instanceof Date ? live.receivedAt : (liveOutcome.attemptedAt instanceof Date ? liveOutcome.attemptedAt : null);
