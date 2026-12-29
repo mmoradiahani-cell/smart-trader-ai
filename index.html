@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.22</title>
+  <title>Smart Trader AI v6.2.23</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -346,7 +346,7 @@
 
   <section class="card">
     <h2>۲. جست‌وجوی نماد</h2>
-    <input id="symbol" placeholder="نام یا نماد شرکت، مثلاً فولاد">
+    <input id="symbol" placeholder="نام یا نماد ابزار، مثلاً فولاد یا اهرم">
     <button id="searchBtn" type="button" onclick="searchSymbol()">جست‌وجو در بورس</button>
     <div id="searchStatus" class="muted" aria-live="polite"></div>
     <div id="searchResults"></div>
@@ -370,8 +370,8 @@
 
     <section class="card">
       <h2>۵. جریان حقیقی/حقوقی آنلاین و تحلیل تاریخی پول هوشمند</h2>
-      <h3>تصویر جاری حقیقی و حقوقی TSETMC</h3>
-      <p class="muted">این بخش از snapshot جاری ClientType استفاده می‌کند. API فعلی حجم و تعداد خریداران/فروشندگان را ارائه می‌دهد؛ ارزش خالص پول فقط در صورت وجود فیلد ارزش واقعی نمایش داده می‌شود، وگرنه برآورد تقریبی جداگانه خواهد بود.</p>
+      <h3 id="liveFlowHeading">آخرین snapshot حقیقی/حقوقی TSETMC</h3>
+      <p class="muted">این بخش آخرین snapshot دریافتی ClientType را نشان می‌دهد. فقط وقتی زمان رویداد، ساعات معامله و تطبیق حجم تأیید شود، داده «جاری حین معاملات» نام می‌گیرد؛ خارج از آن، به‌عنوان آخرین snapshot غیرزنده نمایش داده می‌شود. API فعلی ممکن است فقط حجم و تعداد خریداران/فروشندگان را ارائه کند؛ ارزش برآوردی با ارزش واقعی تفکیک می‌شود.</p>
       <div id="liveFlowStatus" class="status" aria-live="polite">در انتظار دریافت تصویر جاری حقیقی/حقوقی</div>
       <div id="liveFlowMetrics" class="grid"></div>
       <p class="muted"><small>قدرت خریدار حقیقی = میانگین حجم خرید هر کد حقیقی ÷ میانگین حجم فروش هر کد حقیقی. برآورد ارزش خالص، در صورت نبود ارزش واقعی API، از ضرب خالص حجم حقیقی در آخرین قیمت آنلاین به دست می‌آید و ارزش واقعی معاملات نیست.</small></p>
@@ -492,7 +492,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.22 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ اعتبارسنجی نهایی‌بودن کندل، تفکیک قدرت بازار از کشیدگی مومنتوم و ثبت زمان/منبع مؤلفه‌ها اصلاح شد</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.23 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ پوشش امتیاز ترکیبی، تشخیص نوع ابزار و برچسب‌های دقیق جریان حقیقی/حقوقی اصلاح شد</small></p>
 </main>
 
 <script>
@@ -645,6 +645,76 @@ function normalizeFaText(value) {
     .replace(/\u200c/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function getInstrumentTypeInfo(instrument) {
+  const item = instrument && typeof instrument === 'object' ? instrument : {};
+  const isin = String(item.cIsin || item.cisin || item.instrument?.cIsin || '').trim().toUpperCase();
+  const yVal = Number(item.yVal ?? item.instrument?.yVal ?? NaN);
+  const flow = Number(item.flow ?? item.instrument?.flow ?? NaN);
+  const sector = item.sector || item.instrument?.sector || {};
+  const subSector = item.subSector || item.instrument?.subSector || {};
+  const sectorCode = String(sector.cSecVal ?? '').trim();
+  const sectorName = normalizeFaText(sector.lSecVal || '');
+  const subSectorName = normalizeFaText(subSector.lSoSecVal || '');
+  const symbol = normalizeFaText(item.lVal18AFC || item.lVal18 || item.symbol || '');
+  const fullName = normalizeFaText(item.lVal30 || item.lVal18AFC || item.name || '');
+  const marketBoard = normalizeFaText(item.cgrValCotTitle || item.marketTitle || '');
+  const flowTitle = normalizeFaText(item.flowTitle || '');
+  const typeText = `${sectorName} ${subSectorName} ${symbol} ${fullName} ${marketBoard} ${flowTitle}`;
+
+  // Prefer TSETMC yVal when present; fall back to verified ISIN/sector labels.
+  if (yVal === 301 || /حق تقدم/.test(typeText)) {
+    return { key: 'preemptive-right', label: 'حق‌تقدم سهام', isCommonShare: false, fundamentalsApplicable: false, marketBoard, isin, sectorName, subSectorName, yVal };
+  }
+  if (yVal === 302) {
+    return { key: 'facility-right', label: 'حق‌تقدم تسهیلات', isCommonShare: false, fundamentalsApplicable: false, marketBoard, isin, sectorName, subSectorName, yVal };
+  }
+  if (yVal === 316 || /^IRO9/.test(isin) || /اختیار(?:خ|ف|معامله)|اختيار(?:خ|ف|معامله)/.test(typeText)) {
+    return { key: 'option', label: yVal === 316 ? 'اختیار خرید تبعی / وارانت' : 'اختیار معامله', isCommonShare: false, fundamentalsApplicable: false, marketBoard, isin, sectorName, subSectorName, yVal };
+  }
+  if ([309, 310, 311, 312, 318].includes(yVal) || /^IRB3TR/.test(isin) || /اخزا|اسناد خزانه|اوراق بدهی|اوراق مشارکت|صکوک/.test(typeText)) {
+    return { key: 'fixed-income', label: 'اوراق بدهی / درآمد ثابت', isCommonShare: false, fundamentalsApplicable: false, marketBoard, isin, sectorName, subSectorName, yVal };
+  }
+  if (yVal === 313 || /گواهی سپرده/.test(typeText)) {
+    return { key: 'certificate', label: 'گواهی سپرده', isCommonShare: false, fundamentalsApplicable: false, marketBoard, isin, sectorName, subSectorName, yVal };
+  }
+  if (yVal === 317) {
+    return { key: 'insurance-policy', label: 'بیمه‌نامه / ابزار بیمه‌ای', isCommonShare: false, fundamentalsApplicable: false, marketBoard, isin, sectorName, subSectorName, yVal };
+  }
+  if (yVal === 300) {
+    return { key: 'common-share', label: 'سهام عادی', isCommonShare: true, fundamentalsApplicable: true, marketBoard, isin, sectorName, subSectorName, yVal };
+  }
+  const isFund = [303, 306, 319, 321].includes(yVal) || /^IRT1/.test(isin) || sectorCode === '68' || flow === 18 || /صندوق|قابل معامله|etf/.test(typeText);
+  if (isFund) {
+    let label = 'صندوق / ETF';
+    let subtype = 'fund';
+    if (/اهرم/.test(typeText)) { label = 'صندوق سهامی اهرمی'; subtype = 'leveraged-fund'; }
+    else if (/درآمد ثابت|با درآمد ثابت|اوراق با درآمد/.test(typeText)) { label = 'صندوق درآمد ثابت'; subtype = 'fixed-income-fund'; }
+    else if (/طلا|کالایی|گواهی سپرده/.test(typeText)) { label = 'صندوق کالایی / طلا'; subtype = 'commodity-fund'; }
+    else if (/سهامی/.test(typeText)) { label = 'صندوق سهامی'; subtype = 'equity-fund'; }
+    return { key: subtype, label, isCommonShare: false, fundamentalsApplicable: false, marketBoard, isin, sectorName, subSectorName };
+  }
+  if (/^IRO1/.test(isin) || /^IRO3/.test(isin) || /^IRO5/.test(isin) || /^IRO7/.test(isin)) {
+    return { key: 'common-share', label: 'سهام عادی', isCommonShare: true, fundamentalsApplicable: true, marketBoard, isin, sectorName, subSectorName, yVal };
+  }
+  if (/مشتقه/.test(flowTitle) || /اختیار/.test(typeText)) {
+    return { key: 'derivative-unknown', label: 'ابزار مشتقه (نوع دقیق نامشخص)', isCommonShare: false, fundamentalsApplicable: false, marketBoard, isin, sectorName, subSectorName };
+  }
+  return { key: 'unknown', label: 'نوع ابزار نامشخص', isCommonShare: false, fundamentalsApplicable: false, marketBoard, isin, sectorName, subSectorName, yVal };
+}
+
+function instrumentSearchRank(item, query) {
+  const q = normalizeFaText(query).replace(/\s+/g, '').toLowerCase();
+  const symbol = normalizeFaText(item?.lVal18AFC || item?.lVal18 || '').replace(/\s+/g, '').toLowerCase();
+  const name = normalizeFaText(item?.lVal30 || '').replace(/\s+/g, '').toLowerCase();
+  const matchRank = symbol === q ? 0 : name === q ? 1 : symbol.startsWith(q) ? 2 : name.includes(q) ? 3 : 4;
+  const type = getInstrumentTypeInfo(item);
+  const typeRank = type.key === 'common-share' ? 0
+    : type.key.endsWith('fund') || type.key === 'fund' ? 1
+    : type.key === 'fixed-income' ? 2
+    : type.key === 'option' || type.key === 'derivative-unknown' ? 3 : 4;
+  return { matchRank, typeRank, type };
 }
 
 function responseArray(payload, keys) {
@@ -1730,16 +1800,30 @@ function renderMarketOverviewDashboard(indexResult, breadth, flow) {
     $('marketCompositeLabel').textContent = 'داده کافی برای امتیاز ترکیبی وجود ندارد';
     $('marketGaugeNeedle').setAttribute('x2', '160');
     $('marketGaugeNeedle').setAttribute('y2', '34');
-    $('marketCompositeCaveat').textContent = 'امتیاز ترکیبی صادر نشد؛ هیچ مقدار قبلی به‌عنوان وضعیت جاری نگه داشته نمی‌شود. مؤلفه‌های ناموجود یا نامعتبر باید جداگانه بررسی شوند.';
+    $('marketCompositeCaveat').textContent = 'چهار مؤلفه با وزن اولیه برابر (هرکدام ۲۵٪): ساختار روند، پهنای بازار، قدرت نسبی ۲۰جلسه و خالص ارزش حقیقی (فقط با ارزش واقعی خرید/فروش). در نبود داده معتبر، مؤلفه حذف و وزن سایر مؤلفه‌ها متناسب بازتوزیع می‌شود؛ عنوان نشانگر بر اساس مؤلفه‌های واقعاً حاضر تغییر می‌کند. هم‌بستگی مؤلفه‌ها و دوباره‌شماری احتمالی رفتار شاخص‌ها هنوز با آزمون حساسیت و خارج از نمونه ارزیابی نشده است. امتیاز احتمال سود یا سیگنال خرید/فروش نیست و با پوشش ناقص، ارزیابی جامع بازار محسوب نمی‌شود.';
     $('marketCompositeCoverage').textContent = `${fa(model.availableCount, 0)} از ${fa(model.totalCount, 0)} مؤلفه قابل استفاده بود.`;
     $('marketCompositeDetails').replaceChildren(...model.components.map((item) => metricWithSource(item.label, item.score === null ? 'وارد محاسبه نشد' : `${fa(item.score, 1)} از ۱۰۰`, item.detail, item.source)));
     return model;
   }
   const score = clamp(model.score);
-  const label = score >= 80 ? 'قدرت و مشارکت بسیار بالا' : score >= 65 ? 'قدرت و مشارکت بالا' : score >= 45 ? 'وضعیت میانه / مختلط' : score >= 30 ? 'قدرت و مشارکت ضعیف' : 'قدرت و مشارکت بسیار ضعیف';
+  const availableKeys = new Set(model.components.filter((item) => item.score !== null && Number.isFinite(item.score)).map((item) => item.key));
+  const hasBreadth = availableKeys.has('breadth');
+  const hasFlow = availableKeys.has('flow');
+  const hasTrend = availableKeys.has('trend');
+  const hasRelative = availableKeys.has('relative');
+  const scopeLabel = hasBreadth && hasFlow ? 'قدرت و مشارکت بازار'
+    : hasBreadth ? 'قدرت روند و مشارکت بازار'
+    : hasFlow ? 'قدرت روند و جریان حقیقی'
+    : hasTrend && hasRelative ? 'قدرت روند و برتری نسبی شاخص‌ها'
+    : hasTrend ? 'قدرت ساختار روند شاخص‌ها'
+    : 'مؤلفه‌های محدود بازار';
+  const strengthLabel = score >= 80 ? 'بالا' : score >= 65 ? 'نسبتاً بالا' : score >= 45 ? 'میانه / مختلط' : score >= 30 ? 'ضعیف' : 'بسیار ضعیف';
+  const coveragePercent = model.totalCount ? model.availableCount / model.totalCount * 100 : 0;
+  const isPartial = model.availableCount < model.totalCount;
+  const label = `${scopeLabel} ${strengthLabel}${isPartial ? ' — ارزیابی ناقص' : ''}`;
   $('marketCompositeScore').textContent = `${fa(score, 1)} از ۱۰۰`;
   $('marketCompositeLabel').textContent = label;
-  $('marketCompositeCoverage').textContent = `${fa(model.availableCount, 0)} از ${fa(model.totalCount, 0)} مؤلفه قابل استفاده بود؛ وزن مؤلفه‌های ناموجود بین مؤلفه‌های موجود بازتوزیع شد. این عدد قدرت/مشارکت داده‌های بازار را خلاصه می‌کند، نه مناسب‌بودن نقطه ورود را.`;
+  $('marketCompositeCoverage').textContent = `پوشش مؤلفه‌ها: ${fa(model.availableCount, 0)} از ${fa(model.totalCount, 0)} (${fa(coveragePercent, 0)}٪). ${isPartial ? 'این امتیاز فقط از مؤلفه‌های موجود محاسبه شده و نباید به‌عنوان ارزیابی جامع بازار خوانده شود.' : 'هر چهار مؤلفه در محاسبه حضور دارند.'} وزن مؤلفه‌های ناموجود بین مؤلفه‌های موجود بازتوزیع شده است؛ امتیاز به‌تنهایی مناسب‌بودن نقطه ورود را نشان نمی‌دهد.`;
   const angle = (180 + score * 1.8) * Math.PI / 180;
   $('marketGaugeNeedle').setAttribute('x2', String(160 + 118 * Math.cos(angle)));
   $('marketGaugeNeedle').setAttribute('y2', String(150 + 118 * Math.sin(angle)));
@@ -2893,20 +2977,30 @@ async function searchSymbol() {
 
   try {
     const response = await api(`/Instrument/GetInstrumentSearch/${encodeURIComponent(query)}`);
-    const items = Array.isArray(response.instrumentSearch) ? response.instrumentSearch : [];
-    items.sort((a, b) => (a.lVal18AFC === query ? 0 : 1) - (b.lVal18AFC === query ? 0 : 1));
-
+    const items = Array.isArray(response.instrumentSearch) ? response.instrumentSearch.slice() : [];
     if (!items.length) {
-      $('searchStatus').textContent = 'نمادی پیدا نشد.';
+      $('searchStatus').textContent = 'ابزاری با این عبارت پیدا نشد.';
       return;
     }
 
-    $('searchStatus').textContent = `تعداد نتایج: ${fa(items.length, 0)} — نماد موردنظر را انتخاب کنید.`;
-    items.slice(0, 30).forEach((item) => {
+    const ranked = items.map((item, index) => ({ item, index, rank: instrumentSearchRank(item, query) }));
+    ranked.sort((a, b) => a.rank.matchRank - b.rank.matchRank
+      || a.rank.typeRank - b.rank.typeRank
+      || String(a.item.lVal18AFC || '').localeCompare(String(b.item.lVal18AFC || ''), 'fa')
+      || a.index - b.index);
+
+    const counts = new Map();
+    ranked.forEach((entry) => counts.set(entry.rank.type.label, (counts.get(entry.rank.type.label) || 0) + 1));
+    const countText = Array.from(counts.entries()).map(([label, count]) => `${label}: ${fa(count, 0)}`).join(' | ');
+    $('searchStatus').textContent = `تعداد نتایج: ${fa(items.length, 0)}؛ تطبیق دقیق نماد/نام در اولویت است. دسته‌بندی: ${countText}. نوع ابزار را پیش از انتخاب بررسی کنید.`;
+
+    ranked.slice(0, 60).forEach(({ item, rank }) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'resultItem';
-      button.textContent = `${item.lVal18AFC || ''} | ${item.lVal30 || ''} | ${item.flowTitle || ''}`;
+      const marketLabel = item.cgrValCotTitle || item.flowTitle || 'بازار نامشخص';
+      button.textContent = `${item.lVal18AFC || item.lVal18 || ''} | ${item.lVal30 || ''} | نوع ابزار: ${rank.type.label} | بازار: ${marketLabel}`;
+      button.title = `نوع ابزار: ${rank.type.label}${rank.type.isin ? ` | ISIN: ${rank.type.isin}` : ''}`;
       button.addEventListener('click', () => loadStock(item));
       $('searchResults').appendChild(button);
     });
@@ -3280,23 +3374,27 @@ function renderLiveClientTypeSnapshot(snapshot, liveQuote, latestDaily, error = 
     ? `${dateText(quoteDate)} ساعت ${quoteTime || 'زمان نامشخص'}`
     : 'تاریخ/ساعت رویداد قیمت تأیید نشد';
 
+  const snapshotLabel = canTreatAsLive ? 'جاری حین معاملات' : 'آخرین snapshot غیرزنده';
+  $('liveFlowHeading').textContent = canTreatAsLive
+    ? 'تصویر حقیقی/حقوقی جاری حین معاملات'
+    : 'آخرین snapshot حقیقی/حقوقی (غیرزنده)';
   $('liveFlowMetrics').append(
-    metric('خالص حجم حقیقی آنلاین', fa(snapshot.netIndividualVolume, 0), 'سهم'),
-    metric('نسبت خالص حجم حقیقی به حجم فید', netRealVolumePct === null ? 'نامشخص' : `${fa(netRealVolumePct, 2)}٪`),
-    metric('قدرت خریدار حقیقی آنلاین', buyerPower === null ? 'داده ناکافی' : fa(buyerPower, 2)),
+    metric(`خالص حجم حقیقی — ${snapshotLabel}`, fa(snapshot.netIndividualVolume, 0), 'سهم'),
+    metric(`نسبت خالص حجم حقیقی به حجم فید — ${snapshotLabel}`, netRealVolumePct === null ? 'نامشخص' : `${fa(netRealVolumePct, 2)}٪`),
+    metric(`قدرت خریدار حقیقی — ${snapshotLabel}`, buyerPower === null ? 'داده ناکافی' : fa(buyerPower, 2)),
     metric('خریداران حقیقی', snapshot.buyIndividualCount === null ? 'ناموجود' : fa(snapshot.buyIndividualCount, 0), 'کد'),
     metric('فروشندگان حقیقی', snapshot.sellIndividualCount === null ? 'ناموجود' : fa(snapshot.sellIndividualCount, 0), 'کد'),
-    metric('خالص حجم حقوقی آنلاین', fa(snapshot.netLegalVolume, 0), 'سهم'),
+    metric(`خالص حجم حقوقی — ${snapshotLabel}`, fa(snapshot.netLegalVolume, 0), 'سهم'),
     metric('تطبیق حجم خرید با کل فید', marketVolume > 0 ? (buyReconciles ? 'سازگار' : 'نیازمند بررسی') : 'حجم فید ناموجود'),
     metric('تطبیق حجم فروش با کل فید', marketVolume > 0 ? (sellReconciles ? 'سازگار' : 'نیازمند بررسی') : 'حجم فید ناموجود')
   );
 
   if (snapshot.exactValueAvailable) {
-    $('liveFlowMetrics').append(metric('خالص ارزش حقیقی آنلاین (API)', toman(exactNetValue), 'تومان'));
+    $('liveFlowMetrics').append(metric(`خالص ارزش حقیقی واقعی — ${snapshotLabel} (API)`, toman(exactNetValue), 'تومان'));
   } else if (estimatedNetValue !== null) {
-    $('liveFlowMetrics').append(metric('برآورد تقریبی ارزش خالص حقیقی', toman(estimatedNetValue), 'تومان'));
+    $('liveFlowMetrics').append(metric(`برآورد ارزش خالص حقیقی — ${snapshotLabel} (غیرواقعی)`, toman(estimatedNetValue), 'تومان'));
   } else {
-    $('liveFlowMetrics').append(metric('ارزش خالص حقیقی آنلاین', 'در API فعلی موجود نیست'));
+    $('liveFlowMetrics').append(metric(`ارزش خالص حقیقی — ${snapshotLabel}`, 'در API فعلی موجود نیست'));
   }
 
   const dateNote = snapshot.snapshotDate
@@ -3494,14 +3592,55 @@ async function loadStock(item) {
       throw new Error('هویت نماد در پاسخ مشخصات تأیید نشد.');
     }
 
-    $('stockName').textContent = info.lVal18AFC || item.lVal18AFC || 'نماد';
-    $('stockMeta').textContent = `${info.lVal30 || ''} | صنعت: ${info.sector?.lSecVal || 'نامشخص'} | ${info.flowTitle || ''}`;
-    $('infoMetrics').append(
-      metric('EPS برآوردی', info.eps?.estimatedEPS || 'نامشخص'),
-      metric('P/E صنعت', info.eps?.sectorPE ?? 'نامشخص'),
-      metric('کمترین قیمت سال', fa(info.minYear, 0), 'ریال'),
-      metric('بیشترین قیمت سال', fa(info.maxYear, 0), 'ریال')
-    );
+    let identity = null;
+    const initialType = getInstrumentTypeInfo({ ...item, ...info, cIsin: item.cIsin || info.cIsin });
+    const hasSubtypeMetadata = Boolean(info.subSector || item.subSector);
+    if (!initialType.isCommonShare && (initialType.key === 'unknown' || (initialType.key.endsWith('fund') || initialType.key === 'fund') && !hasSubtypeMetadata)) {
+      try {
+        const identityResponse = await api(`/Instrument/GetInstrumentIdentity/${instrumentCode}`, 12000);
+        identity = identityResponse.instrumentIdentity || identityResponse.instrument || null;
+      } catch (identityError) {
+        window.lastInstrumentIdentityError = identityError?.message || 'دریافت هویت تکمیلی ناموفق بود';
+      }
+    }
+    const instrumentType = getInstrumentTypeInfo({
+      ...item, ...info,
+      cIsin: item.cIsin || info.cIsin || identity?.cIsin,
+      yVal: item.yVal ?? info.yVal ?? identity?.yVal,
+      sector: info.sector || item.sector || identity?.sector,
+      subSector: info.subSector || item.subSector || identity?.subSector,
+      cgrValCotTitle: info.cgrValCotTitle || item.cgrValCotTitle || identity?.cgrValCotTitle
+    });
+    window.currentInstrumentType = instrumentType;
+    $('stockName').textContent = info.lVal18AFC || item.lVal18AFC || 'ابزار';
+    const sectorLabel = info.sector?.lSecVal || identity?.sector?.lSecVal || item.sector?.lSecVal || 'نامشخص';
+    const marketLabel = info.cgrValCotTitle || item.cgrValCotTitle || info.flowTitle || item.flowTitle || 'بازار نامشخص';
+    $('stockMeta').textContent = `نوع ابزار: ${instrumentType.label} | ${info.lVal30 || item.lVal30 || ''} | گروه: ${sectorLabel} | بازار: ${marketLabel}`;
+    if (instrumentType.isCommonShare) {
+      $('infoMetrics').append(
+        metric('نوع ابزار', instrumentType.label),
+        metric('EPS برآوردی', info.eps?.estimatedEPS ?? 'نامشخص'),
+        metric('P/E صنعت', info.eps?.sectorPE ?? 'نامشخص'),
+        metric('کمترین قیمت سال', fa(info.minYear, 0), 'ریال'),
+        metric('بیشترین قیمت سال', fa(info.maxYear, 0), 'ریال')
+      );
+    } else {
+      const subtypeText = instrumentType.subSectorName || 'زیرگروه در پاسخ هویت نماد موجود نیست';
+      const fundamentalsNote = instrumentType.key === 'option'
+        ? 'EPS و P/E صنعت برای قرارداد اختیار معامله معیار مناسبی نیست؛ اطلاعات دارایی پایه و مشخصات قرارداد لازم است.'
+        : instrumentType.key === 'fixed-income' || instrumentType.key === 'fixed-income-fund'
+          ? 'EPS و P/E صنعت برای اوراق/ابزار درآمد ثابت نمایش داده نمی‌شود.'
+          : instrumentType.key.endsWith('fund') || instrumentType.key === 'fund'
+            ? 'EPS و P/E شرکت برای واحد صندوق/ETF معیار مستقیم این ابزار نیست؛ NAV و فاصله قیمت با NAV در این نسخه تحلیل نشده است.'
+            : 'نوع ابزار با اطمینان کافی مشخص نشد؛ EPS و P/E برای جلوگیری از تفسیر نادرست نمایش داده نمی‌شود.';
+      $('infoMetrics').append(
+        metric('نوع ابزار شناسایی‌شده', instrumentType.label),
+        metric('زیرگروه TSETMC', subtypeText),
+        metric('محدودیت معیار بنیادی', fundamentalsNote),
+        metric('کمترین قیمت سال', fa(info.minYear, 0), 'ریال'),
+        metric('بیشترین قیمت سال', fa(info.maxYear, 0), 'ریال')
+      );
+    }
 
     const liveRequestStartedAt = new Date();
     const livePromise = fetchLiveStockSnapshot(instrumentCode)
@@ -3791,7 +3930,7 @@ function renderSmartMoney(prices, clientMap, joinedRows) {
 
   setStatus('smartSignal', `${label} | امتیاز آزمایشی: ${score} از ۱۰۰`, signalType);
   $('smartMetrics').append(
-    metric(`جریان پول ${sessionLabel} نسبت به معاملات`, latestJoined.flowPct.toFixed(2), '٪'),
+    metric(`نسبت خالص ارزش حقیقی به ارزش معاملات ${sessionLabel}`, latestJoined.flowPct.toFixed(2), '٪'),
     metric('نسبت جریان پول ۳ روزه', s3.flowPct.toFixed(2), '٪'),
     metric('نسبت جریان پول ۵ روزه', s5.flowPct.toFixed(2), '٪'),
     metric('نسبت جریان پول ۱۰ روزه', s10.flowPct.toFixed(2), '٪'),
@@ -3799,7 +3938,8 @@ function renderSmartMoney(prices, clientMap, joinedRows) {
     metric(`حجم ${sessionLabel} / میانگین ۵۰ روز`, rvol50.toFixed(2), 'برابر'),
     metric(`ارزش معاملات ${sessionLabel} / میانگین ۲۰ روز`, turnoverRatio20.toFixed(2), 'برابر'),
     metric('تداوم روزهای مثبت در ۱۰ روز', (positivePersistence * 100).toFixed(0), '٪'),
-    metric(`خالص حجم حقیقی ${sessionLabel}`, latestJoined.netVolumePct.toFixed(2), '٪'),
+    metric(`خالص حجم حقیقی ${sessionLabel}`, fa(latestJoined.netVolume, 0), 'سهم'),
+    metric(`نسبت خالص حجم حقیقی به حجم معاملات ${sessionLabel}`, latestJoined.netVolumePct.toFixed(2), '٪'),
     metric('Z حجم لگاریتمی نسبت به ۵۰ جلسه', volumeZScore === null ? 'داده ناکافی' : volumeZScore.toFixed(2))
   );
 
