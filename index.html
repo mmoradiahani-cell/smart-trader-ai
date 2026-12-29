@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.2</title>
+  <title>Smart Trader AI v6.2.3</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -316,7 +316,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.2 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.3 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -1839,10 +1839,12 @@ function summarizeLiveQuoteDiagnostics(details) {
     `کدهای شاخص‌شده: ${details.indexedCodes ?? 'نامشخص'}`,
     `پاسخ مظنه: ${yesNo(details.quoteFound)}`,
     `ساختار مظنه: ${details.quoteKey || 'نامشخص'}`,
-    `کد داخل مظنه: ${details.quoteCode || 'ندارد'}`,
+    `کد داخل مظنه: ${details.quoteCode || 'ندارد'}${details.quoteCodeStatus ? ` (${details.quoteCodeStatus})` : ''}`,
     `فیلدهای قیمت: ${details.quoteFields?.join(', ') || 'تشخیص داده نشد'}`,
     `آخرین معامله: ${details.quoteLast ?? 'ناموجود'}`,
     `قیمت پایانی: ${details.quoteClose ?? 'ناموجود'}`,
+    `تاریخ/ساعت مظنه: ${details.quoteEventDate ?? 'ناموجود'} ${details.quoteEventTime ?? ''}`,
+    `تاریخ/ساعت دیده‌بان: ${details.watchEventDate ?? 'ناموجود'} ${details.watchEventTime ?? ''}`,
     `فیلدهای ردیف دیده‌بان: ${details.marketRowFields?.join(', ') || 'ردیف یافت نشد'}`,
     `خطای دیده‌بان: ${details.watchError || 'ندارد'}`,
     `خطای مظنه: ${details.quoteError || 'ندارد'}`
@@ -1854,8 +1856,13 @@ function normalizeLiveStockSnapshot(instrumentCode, marketRow, quote) {
   const targetCode = String(instrumentCode);
   const rowCode = String(marketRow?.insCode ?? marketRow?.inscode ?? '');
   const quoteCode = String(quote?.insCode ?? quote?.inscode ?? '');
+  // The single-instrument GetClosingPriceInfo response can carry insCode=0
+  // as an unset placeholder. The request URL already scopes that quote to
+  // targetCode; only reject a quote when it contains a real, non-zero code
+  // that explicitly conflicts with the requested instrument.
+  const quoteCodeIsSpecified = /^\d{8,20}$/.test(quoteCode) && !/^0+$/.test(quoteCode);
   if (rowCode && rowCode !== targetCode) return null;
-  if (quoteCode && quoteCode !== targetCode) quote = null;
+  if (quoteCodeIsSpecified && quoteCode !== targetCode) quote = null;
 
   const sources = [quote, marketRow].filter(Boolean);
   if (!sources.length) return null;
@@ -1870,8 +1877,18 @@ function normalizeLiveStockSnapshot(instrumentCode, marketRow, quote) {
   const value = firstFiniteAcross(sources, ['qTotCap', 'qtc', 'tval', 'tradeValue']);
   const trades = firstFiniteAcross(sources, ['zTotTran', 'ztt', 'tno', 'tradeCount']);
   const yesterday = firstPositiveAcross(sources, ['py', 'priceYesterday', 'yesterdayPrice']);
-  const marketDate = sources.map((item) => normalizeLiveMarketDate(item?.dEven ?? item?.DEven ?? item?.date)).find(Boolean) || null;
-  const marketTime = sources.map((item) => normalizeLiveMarketTime(item?.hEven ?? item?.HEven ?? item?.time)).find(Boolean) || null;
+  const eventCandidates = [
+    { source: 'مظنه تکی', item: quote },
+    { source: 'ردیف دیده‌بان', item: marketRow }
+  ].filter((candidate) => candidate.item).map((candidate) => ({
+    source: candidate.source,
+    date: normalizeLiveMarketDate(candidate.item.dEven ?? candidate.item.DEven ?? candidate.item.date),
+    time: normalizeLiveMarketTime(candidate.item.hEven ?? candidate.item.HEven ?? candidate.item.time)
+  })).filter((candidate) => candidate.date);
+  eventCandidates.sort((a, b) => `${b.date}${b.time || '000000'}`.localeCompare(`${a.date}${a.time || '000000'}`));
+  const marketDate = eventCandidates[0]?.date || null;
+  const marketTime = eventCandidates[0]?.time || null;
+  const marketEventSource = eventCandidates[0]?.source || 'نامشخص';
   const state = quote?.instrumentState || marketRow?.instrumentState || {};
 
   if (!(close > 0) && !(last > 0)) return null;
@@ -1888,6 +1905,7 @@ function normalizeLiveStockSnapshot(instrumentCode, marketRow, quote) {
     changePct: last > 0 && yesterday > 0 ? (last / yesterday - 1) * 100 : null,
     marketDate,
     marketTime,
+    marketEventSource,
     instrumentStatus: String(state.cEtavalTitle || state.cEtaval || '' ).trim() || 'در پاسخ مشخص نیست',
     receivedAt: new Date(),
     marketWatchAvailable: Boolean(marketRow),
@@ -1953,9 +1971,16 @@ async function fetchLiveStockSnapshot(instrumentCode, marketIndex = null) {
     quoteFound: Boolean(quote),
     quoteKey: unwrapped.key,
     quoteCode,
+    quoteCodeStatus: /^\d{8,20}$/.test(quoteCode) && !/^0+$/.test(quoteCode)
+      ? (quoteCode === code ? 'کد معتبر و مطابق نماد' : 'کد معتبر اما مغایر نماد')
+      : 'شناسه نامشخص/صفر؛ برای رد مظنه استفاده نمی‌شود',
     quoteFields,
     quoteClose: firstPositiveAcross([quote], ['pClosing', 'pcl', 'close']),
     quoteLast: firstPositiveAcross([quote], ['pDrCotVal', 'pdv', 'pl', 'lastPrice', 'last']),
+    quoteEventDate: quote?.dEven ?? quote?.DEven ?? quote?.date ?? null,
+    quoteEventTime: quote?.hEven ?? quote?.HEven ?? quote?.time ?? null,
+    watchEventDate: marketRow?.dEven ?? marketRow?.DEven ?? marketRow?.date ?? null,
+    watchEventTime: marketRow?.hEven ?? marketRow?.HEven ?? marketRow?.time ?? null,
     watchError: watchResult.status === 'rejected' ? watchResult.reason?.message || 'خطای نامشخص' : '',
     quoteError: quoteResult.status === 'rejected' ? quoteResult.reason?.message || 'خطای نامشخص' : ''
   };
@@ -2213,7 +2238,7 @@ async function loadStock(item) {
       if (liveUsableForEntry) {
         $('entry').value = String(livePrice);
         $('calcResult').textContent = `قیمت پیش‌فرض ماشین‌حساب از آخرین داده آنلاین TSETMC برابر ${fa(livePrice, 0)} ریال است؛ رویداد بازار ${liveDateLabel} ساعت ${liveTimeLabel}. این عدد صرفاً مبنای محاسبه است، نه پیشنهاد خرید.`;
-        setStatus('liveQuoteStatus', 'تاریخ رویداد فید معتبر است و از تاریخ آخرین رکورد روزانه عقب‌تر نیست؛ قیمت آنلاین مبنای گزارش و پیش‌فرض ماشین‌حساب شد.', 'success');
+        setStatus('liveQuoteStatus', `تاریخ رویداد فید معتبر است؛ منبع تاریخ/ساعت: ${live.marketEventSource}. از تاریخ آخرین رکورد روزانه عقب‌تر نیست؛ قیمت آنلاین مبنای گزارش و پیش‌فرض ماشین‌حساب شد.`, 'success');
       } else if (!live.marketDate) {
         $('entry').value = '';
         $('calcResult').textContent = 'قیمت ورود خودکار تنظیم نشد؛ فید قیمت دریافت شده اما تاریخ رویداد از پاسخ TSETMC قابل تأیید نیست.';
