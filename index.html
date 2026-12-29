@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.14</title>
+  <title>Smart Trader AI v6.2.15</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -93,6 +93,22 @@
       border-bottom: 1px solid #34445a;
     }
     th { color: #aab8ca; }
+    /* Compact fixed-layout ranking table: all twelve columns remain visible. */
+    .industryRankWrap { overflow-x: visible; width: 100%; }
+    .industryRankTable { width: 100%; table-layout: fixed; white-space: normal; font-size: 10px; }
+    .industryRankTable th, .industryRankTable td {
+      padding: 5px 2px; white-space: normal; overflow-wrap: anywhere;
+      word-break: normal; line-height: 1.55;
+    }
+    .industryRankTable th:nth-child(1) { width: 5%; }
+    .industryRankTable th:nth-child(2) { width: 13%; }
+    .industryRankTable th:nth-child(3), .industryRankTable th:nth-child(4),
+    .industryRankTable th:nth-child(5), .industryRankTable th:nth-child(6) { width: 8%; }
+    .industryRankTable th:nth-child(7), .industryRankTable th:nth-child(8),
+    .industryRankTable th:nth-child(9) { width: 7%; }
+    .industryRankTable th:nth-child(10) { width: 11%; }
+    .industryRankTable th:nth-child(11) { width: 8%; }
+    .industryRankTable th:nth-child(12) { width: 6%; }
     canvas {
       display: block;
       width: 100%;
@@ -109,11 +125,19 @@
     .pattern strong { display: block; }
     label { display: block; margin-top: 8px; }
     hr { margin: 14px 0; border: 0; border-top: 1px solid #34445a; }
+    @media (max-width: 700px) {
+      .industryRankTable { font-size: 9px; }
+      .industryRankTable th, .industryRankTable td { padding: 4px 1px; }
+      .industryRankTable th:nth-child(2) { width: 14%; }
+      .industryRankTable th:nth-child(10) { width: 10%; }
+    }
     @media (max-width: 480px) {
       body { padding: 8px; }
       .card { padding: 11px; }
       .metric strong { font-size: 14px; }
       canvas { height: 220px; }
+      .industryRankTable { font-size: 8px; }
+      .industryRankTable th, .industryRankTable td { padding: 3px 1px; line-height: 1.4; }
     }
   </style>
 </head>
@@ -171,12 +195,12 @@
 
   <section class="card" id="industryPanel">
     <h2>۱. بررسی و رتبه‌بندی شاخص صنایع</h2>
-    <p class="muted">ابتدا شاخص‌های صنعتی بورس و فرابورس از فهرست شاخص‌های TSETMC دریافت می‌شوند. شاخص‌های کل و منتخب از فهرست صنایع کنار گذاشته می‌شوند. مقدار/تغییر روز و زمان فید از snapshot شاخص دریافت می‌شود؛ بازده ۲۰/۶۰ جلسه و ساختار نهایی از کندل‌های کامل روزانه محاسبه می‌شوند و RSI موقت در صورت وجود فید امروز جدا نمایش داده می‌شود. انتخاب دستی شاخص برای نمودار حفظ می‌شود و رتبه‌بندی خودکار فقط صنعت برتر را جداگانه اعلام می‌کند.</p>
+    <p class="muted">ابتدا شاخص‌های صنعتی بورس و فرابورس از فهرست شاخص‌های TSETMC دریافت می‌شوند. شاخص‌های کل و منتخب از فهرست صنایع کنار گذاشته می‌شوند. مقدار/تغییر روز و زمان فید از snapshot شاخص دریافت می‌شود؛ بازده ۲۰/۶۰ جلسه و ساختار نهایی از کندل‌های کامل روزانه محاسبه می‌شوند و RSI موقت/پایان‌جلسه در صورت وجود snapshot معتبر همان روز جدا نمایش داده می‌شود. انتخاب دستی شاخص برای نمودار حفظ می‌شود و رتبه‌بندی خودکار فقط صنعت برتر را جداگانه اعلام می‌کند.</p>
     <button id="industryRefreshBtn" type="button" onclick="loadIndustryIndices()">دریافت شاخص صنایع</button>
     <button id="industryAutoRankBtn" type="button" onclick="rankAllIndustries()">تحلیل و رتبه‌بندی خودکار همه صنایع</button>
     <div id="industryRankStatus" class="status" aria-live="polite">پس از دریافت فهرست صنایع، تحلیل خودکار را اجرا کنید.</div>
     <div id="industryRankMeta" class="muted"></div>
-    <div class="tableWrap"><table><thead><tr><th>رتبه</th><th>صنعت</th><th>بازده ۲۰ جلسه</th><th>برتری ۲۰ جلسه</th><th>برتری ۶۰ جلسه</th><th>قدرت نسبی</th><th>RSI روزانه</th><th>RSI موقت</th><th>تغییر امروز</th><th>زمان فید</th><th>جلسات مشترک</th><th>امتیاز</th></tr></thead><tbody id="industryRankRows"></tbody></table></div>
+    <div class="tableWrap industryRankWrap"><table class="industryRankTable"><thead><tr><th>رتبه</th><th>صنعت</th><th>بازده ۲۰ جلسه</th><th>برتری ۲۰ جلسه</th><th>برتری ۶۰ جلسه</th><th>قدرت نسبی</th><th>RSI روزانه</th><th>RSI موقت/پایان‌جلسه</th><th>تغییر امروز</th><th>زمان snapshot</th><th>جلسات مشترک</th><th>امتیاز</th></tr></thead><tbody id="industryRankRows"></tbody></table></div>
     <div id="industryTopPick" class="status"></div>
     <div id="industryStatus" class="status" aria-live="polite">برای دریافت فهرست صنایع، دکمه را بزنید.</div>
     <div id="industryMeta" class="muted"></div>
@@ -344,7 +368,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.14 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.15 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -1590,8 +1614,11 @@ async function fetchIndexIntradayQuote(indexRow, options = {}) {
 }
 
 function isTodayIndexQuote(quote) {
-  return Boolean(quote && quote.date === tehranTodayGregorian() && quote.time
-    && quote.level > 0 && getEquitySessionPhase(quote.date, quote.time) === 'trading');
+  if (!quote || quote.date !== tehranTodayGregorian() || !quote.time || !(quote.level > 0)) return false;
+  const phase = getEquitySessionPhase(quote.date, quote.time);
+  // A same-day post-close snapshot is a valid end-of-session observation,
+  // not a live quote. Holidays and pre-open observations remain excluded.
+  return phase === 'trading' || phase === 'after-close';
 }
 
 function buildIntradayIndexHistory(history, quote) {
@@ -1855,8 +1882,10 @@ function industryScorecard(row, history, marketHistory, mainIntradayQuote = null
   const intradayIndicators = intradayHistory ? calculateIndicators(intradayHistory) : null;
   const intradayReason = intradayHistory ? null
     : !industryQuote ? (industryIntradayResult?.error || 'هیچ snapshot معتبر شاخص صنعت دریافت نشد')
-    : !isTodayIndexQuote(industryQuote) ? `رویداد فید مربوط به امروز/ساعات معامله سهام نیست (${dateText(industryQuote.date)} ${industryQuote.time})`
-    : 'تاریخ فید با آخرین کندل روزانه هم‌تراز نشد؛ از ساخت RSI موقت خودداری شد';
+    : industryQuote.date !== tehranTodayGregorian() ? `تاریخ snapshot با امروز تهران منطبق نیست (${dateText(industryQuote.date)} ${industryQuote.time})`
+    : getEquitySessionPhase(industryQuote.date, industryQuote.time) === 'closed' ? 'snapshot در روز تعطیل بازار سهام ثبت شده است'
+    : !isTodayIndexQuote(industryQuote) ? `زمان snapshot برای محاسبه امروز معتبر نیست (${dateText(industryQuote.date)} ${industryQuote.time})`
+    : 'تاریخ snapshot با آخرین کندل روزانه هم‌تراز نشد؛ از ساخت RSI موقت خودداری شد';
   // Score every industry on the same completed-daily basis; intraday values are a separate overlay.
   const indicators = dailyIndicators;
   const liveRelativeChange = industryQuote && isTodayIndexQuote(industryQuote)
@@ -1899,7 +1928,7 @@ function industryScorecard(row, history, marketHistory, mainIntradayQuote = null
   if (intradayIndicators?.rsi !== null && intradayIndicators?.rsi !== undefined && intradayIndicators.rsi > 80) riskFlags.push('اشباع خرید موقت درون‌روزی');
   else if (dailyIndicators.rsi !== null && dailyIndicators.rsi > 80) riskFlags.push('اشباع خرید در RSI کندل کامل');
   else if (indicators.rsi !== null && indicators.rsi > 70) riskFlags.push('RSI بالا');
-  if (!intradayHistory) riskFlags.push('فید درون‌روزی شاخص صنعت تأیید نشد؛ RSI و روند از کندل کامل روزانه است');
+  if (!intradayHistory) riskFlags.push('snapshot امروز شاخص صنعت تأیید نشد؛ RSI و روند از کندل کامل روزانه است');
   if (excess20 > 20) riskFlags.push('شتاب کوتاه‌مدت زیاد');
   if (rs < 100) riskFlags.push('ضعف نسبی در برابر شاخص کل');
   return {
@@ -2050,7 +2079,7 @@ async function rankAllIndustries() {
     const intradayFailed = results.length - intradayOk;
     const intradayErrors = results.filter(item => !item.intradayQuote && (item.intradayDiagnostics?.reason || item.intradayDiagnostics?.error))
       .slice(0, 4).map(item => `${item.name}: ${item.intradayDiagnostics.reason || item.intradayDiagnostics.error}`).join(' | ');
-    $('industryRankMeta').textContent = `فید درون‌روزی صنایع: معتبر ${fa(intradayOk,0)} از ${fa(results.length,0)} | ناموفق/تأییدنشده ${fa(intradayFailed,0)} | ${intradayErrors ? `نمونه علت‌ها: ${intradayErrors} | ` : ''}تاریخ مشترک کندل‌های کامل: ${latestDates.length === 1 ? dateText(latestDates[0]) : 'ناهمسان؛ در رتبه‌بندی باید احتیاط شود'} | بازده‌های ۲۰/۶۰ جلسه از تاریخچه کامل؛ RSI موقت و تغییر امروز فقط در صورت تأیید فید درون‌روزی | تحلیل موفق: ${fa(results.length,0)} از ${fa(rows.length,0)} | ناموفق/داده ناکافی: ${fa(failures.length,0)} | فقط تاریخچه حداقل ۲۰۱ جلسه، تاریخ مشترک کافی و داده غیرتکراری پذیرفته می‌شود؛ امتیاز ترکیبی رتبه‌ای از ۱۰۰ با وزن‌های برتری ۲۰جلسه ۲۵٪، برتری ۶۰جلسه ۲۵٪، قدرت نسبی ۲۰٪، روند ۲۰٪ و کیفیت RSI ده درصد است؛ در هر مؤلفه رتبه صدکی با رتبه میانگین برای مقادیر مساوی استفاده می‌شود. امتیاز معیار غربالگری آزمایشی است، نه احتمال سود.`;
+    $('industryRankMeta').textContent = `snapshot امروز صنایع (درون‌روزی یا پس از بازار): معتبر ${fa(intradayOk,0)} از ${fa(results.length,0)} | ناموفق/تأییدنشده ${fa(intradayFailed,0)} | ${intradayErrors ? `نمونه علت‌ها: ${intradayErrors} | ` : ''}تاریخ مشترک کندل‌های کامل: ${latestDates.length === 1 ? dateText(latestDates[0]) : 'ناهمسان؛ در رتبه‌بندی باید احتیاط شود'} | بازده‌های ۲۰/۶۰ جلسه از تاریخچه کامل؛ RSI موقت/پایان‌جلسه و تغییر امروز فقط در صورت تأیید snapshot امروز | تحلیل موفق: ${fa(results.length,0)} از ${fa(rows.length,0)} | ناموفق/داده ناکافی: ${fa(failures.length,0)} | فقط تاریخچه حداقل ۲۰۱ جلسه، تاریخ مشترک کافی و داده غیرتکراری پذیرفته می‌شود؛ امتیاز ترکیبی رتبه‌ای از ۱۰۰ با وزن‌های برتری ۲۰جلسه ۲۵٪، برتری ۶۰جلسه ۲۵٪، قدرت نسبی ۲۰٪، روند ۲۰٪ و کیفیت RSI ده درصد است؛ در هر مؤلفه رتبه صدکی با رتبه میانگین برای مقادیر مساوی استفاده می‌شود. امتیاز معیار غربالگری آزمایشی است، نه احتمال سود.`;
     const eligible = results.filter(item => item.eligible);
     const top = eligible[0];
     if (top) {
@@ -2128,7 +2157,7 @@ async function analyzeIndustryIndex(row) {
       metric('مقدار آنلاین شاخص صنعت', intradayHistory ? fa(industryQuote.level, 2) : 'فید امروز تأیید نشد', intradayHistory ? 'واحد' : ''),
       metric('تغییر امروز شاخص صنعت', intradayHistory ? formatPercent(liveIndustryChange) : 'نامشخص'),
       metric('آخرین رویداد فید صنعت', intradayHistory ? `${dateText(industryQuote.date)} ساعت ${industryQuote.time}` : indexQuoteEventText(industryQuote)),
-      metric('RSI موقت درون‌روزی صنعت', intradayIndicators?.rsi === null || intradayIndicators?.rsi === undefined ? 'فید/داده ناکافی' : fa(intradayIndicators.rsi, 2)),
+      metric('RSI موقت/پایان‌جلسه صنعت', intradayIndicators?.rsi === null || intradayIndicators?.rsi === undefined ? 'فید/داده ناکافی' : fa(intradayIndicators.rsi, 2)),
       metric('روند موقت درون‌روزی صنعت', intradayIndicators ? indexLevelTrend(intradayIndicators) : 'بر اساس آخرین کندل کامل روزانه'),
       metric('برتری تغییر امروز صنعت نسبت به شاخص کل', liveRelativeChange === null ? 'فید هم‌تاریخ دو شاخص تأیید نشد' : formatPercent(liveRelativeChange)),
       metric('آخرین تاریخ مشترک کندل کامل', dateText(last.dEven)),
@@ -3226,7 +3255,9 @@ function drawPriceChart(prices, indicators, patterns = currentPatterns) {
   const context = canvas.getContext('2d');
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   const left = 48;
-  const right = 10;
+  // Reserve a visible right gutter so the final observation and date label
+  // are not clipped by the canvas/card edge.
+  const right = 76;
   const top = 18;
   const bottom = 28;
   const plotWidth = width - left - right;
@@ -3376,8 +3407,11 @@ function drawPriceChart(prices, indicators, patterns = currentPatterns) {
 
   context.fillStyle = '#aab8ca';
   context.font = '10px Tahoma';
+  context.direction = 'ltr';
+  context.textAlign = 'left';
   context.fillText(dateText(prices[0].dEven), left, height - 7);
-  context.fillText(dateText(prices[prices.length - 1].dEven), width - 105, height - 7);
+  context.textAlign = 'right';
+  context.fillText(dateText(prices[prices.length - 1].dEven), width - 7, height - 7);
 }
 function drawVolumeChart(prices) {
   const canvas = $('volumeChart');
