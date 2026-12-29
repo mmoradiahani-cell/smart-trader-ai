@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.7</title>
+  <title>Smart Trader AI v6.2.8</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -325,7 +325,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.7 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.8 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -3935,16 +3935,21 @@ function normalizeIndexMembers(payload, industry) {
   const raw = responseArray(payload, ['indexCompany']);
   const rows = [];
   const seen = new Set();
+  const rejected = { notObject: 0, invalidCode: 0, duplicateCode: 0, missingSymbol: 0, nonCommonIsin: 0 };
   for (const item of raw) {
-    if (!item || typeof item !== 'object') continue;
+    if (!item || typeof item !== 'object') { rejected.notObject += 1; continue; }
     const instrument = item.instrument && typeof item.instrument === 'object' ? item.instrument : item;
     const code = String(item.insCode ?? item.inscode ?? instrument.insCode ?? '');
     const symbol = String(instrument.lVal18AFC ?? item.lVal18AFC ?? '').trim();
     const name = String(instrument.lVal30 ?? item.lVal30 ?? symbol).trim();
     const isin = String(instrument.instrumentID ?? instrument.cIsin ?? item.instrumentID ?? item.cIsin ?? '').trim().toUpperCase();
-    if (!/^\d{8,20}$/.test(code) || seen.has(code) || !symbol) continue;
+    if (!/^\d{8,20}$/.test(code)) { rejected.invalidCode += 1; continue; }
+    if (seen.has(code)) { rejected.duplicateCode += 1; continue; }
+    if (!symbol) { rejected.missingSymbol += 1; continue; }
     // If the API provides an ISIN, accept only ordinary share prefixes and the common-share suffix.
-    if (isin && (!['IRO1', 'IRO3', 'IRO5', 'IRO7'].some(prefix => isin.startsWith(prefix)) || !isin.endsWith('0001'))) continue;
+    if (isin && (!['IRO1', 'IRO3', 'IRO5', 'IRO7'].some(prefix => isin.startsWith(prefix)) || !isin.endsWith('0001'))) {
+      rejected.nonCommonIsin += 1; continue;
+    }
     seen.add(code);
     rows.push({
       code,
@@ -3961,7 +3966,25 @@ function normalizeIndexMembers(payload, industry) {
       currentTrades: firstFinite(item, ['zTotTran', 'ztt']) ?? firstFinite(instrument, ['zTotTran', 'ztt'])
     });
   }
-  return { rows, rawCount: raw.length };
+  const payloadKeys = payload && typeof payload === 'object' && !Array.isArray(payload) ? Object.keys(payload) : [];
+  const sample = raw.find(item => item && typeof item === 'object');
+  const sampleInstrument = sample?.instrument && typeof sample.instrument === 'object' ? sample.instrument : sample;
+  return {
+    rows, rawCount: raw.length, rejected,
+    payloadType: Array.isArray(payload) ? 'array' : typeof payload,
+    payloadKeys,
+    sampleKeys: sample ? Object.keys(sample) : [],
+    sampleInstrumentKeys: sampleInstrument ? Object.keys(sampleInstrument) : []
+  };
+}
+
+function formatIndustryMemberDiagnostic(result) {
+  const industry = result.industry;
+  const d = result.diagnostic || {};
+  const rejected = d.rejected || {};
+  const rejectText = Object.entries(rejected).filter(([, count]) => count > 0)
+    .map(([reason, count]) => `${reason}:${count}`).join('، ') || 'بدون رد رکورد';
+  return `${industry?.name || 'صنعت نامشخص'} [کد ${industry?.code || 'نامشخص'}]؛ خام ${d.rawCount ?? '؟'}؛ پذیرفته ${d.acceptedCount ?? 0}؛ رد ${d.rejectedCount ?? '؟'} (${rejectText})؛ نوع پاسخ ${d.payloadType || 'نامشخص'}؛ کلیدهای پاسخ ${(d.payloadKeys || []).join(',') || 'ندارد'}؛ کلیدهای نمونه ${(d.sampleKeys || []).join(',') || 'ندارد'}؛ خطا ${result.reason || 'ندارد'}`;
 }
 
 function screenPriceHistory(prices, member, marketDate) {
@@ -4202,10 +4225,23 @@ async function runFullMarketScan() {
     }));
     stage(`مرحله ۳ از ۶: دریافت اعضای ${fa(selectedIndustries.length, 0)} صنعت برتر از API اعضای شاخص...`);
     const memberResults = await runPool(selectedIndustries, 2, async industry => {
-      const payload = await api(`/ClosingPrice/GetIndexCompany/${industry.code}`);
+      const endpoint = `/ClosingPrice/GetIndexCompany/${industry.code}`;
+      const payload = await api(endpoint);
       const normalized = normalizeIndexMembers(payload, industry);
-      if (!normalized.rows.length) throw new Error(`فهرست اعضای ${industry.name} خالی است (خام: ${normalized.rawCount})`);
-      return { ok: true, industry, members: normalized.rows, rawCount: normalized.rawCount };
+      const diagnostic = {
+        endpoint, rawCount: normalized.rawCount, acceptedCount: normalized.rows.length,
+        rejectedCount: Object.values(normalized.rejected).reduce((sum, value) => sum + value, 0),
+        rejected: normalized.rejected, payloadType: normalized.payloadType,
+        payloadKeys: normalized.payloadKeys, sampleKeys: normalized.sampleKeys,
+        sampleInstrumentKeys: normalized.sampleInstrumentKeys
+      };
+      window.lastIndustryMemberDiagnostics = window.lastIndustryMemberDiagnostics || [];
+      window.lastIndustryMemberDiagnostics.push({ industry, diagnostic });
+      if (!normalized.rows.length) {
+        const keyText = diagnostic.payloadKeys.join(',') || 'بدون کلید';
+        throw new Error(`فهرست اعضا قابل‌استخراج نیست؛ پاسخ خام ${normalized.rawCount} ردیف، کلیدهای پاسخ: ${keyText}`);
+      }
+      return { ok: true, industry, members: normalized.rows, rawCount: normalized.rawCount, diagnostic };
     }, (done, total, ok, failed) => stage(`دریافت اعضای صنایع: ${fa(done, 0)} از ${fa(total, 0)} | موفق ${fa(ok, 0)} | ناموفق ${fa(failed, 0)}`));
     const memberMap = new Map();
     memberResults.results.forEach(result => result.members.forEach(member => {
@@ -4214,7 +4250,14 @@ async function runFullMarketScan() {
       else memberMap.set(member.code, { ...member, industries: [member.industryName] });
     }));
     const members = [...memberMap.values()];
-    if (members.length < 5) throw new Error(`تعداد اعضای قابل‌استفاده صنایع منتخب کافی نیست (${members.length}).`);
+    const memberDiagnostics = [
+      ...memberResults.results.map(result => ({ industry: result.industry, diagnostic: result.diagnostic })),
+      ...memberResults.errors.map(error => ({ industry: error.item, reason: error.reason, diagnostic: window.lastIndustryMemberDiagnostics?.find(item => item.industry.code === error.item.code)?.diagnostic }))
+    ];
+    window.lastIndustryMemberDiagnostics = memberDiagnostics;
+    const diagnosticsText = memberDiagnostics.map(formatIndustryMemberDiagnostic).join(' || ');
+    $('autoScreenMeta').textContent = `عیب‌یابی اعضای صنایع منتخب: ${diagnosticsText}`;
+    if (members.length < 5) throw new Error(`تعداد اعضای قابل‌استفاده صنایع منتخب کافی نیست (${members.length}). جزئیات دریافت: ${diagnosticsText}`);
 
     stage(`مرحله ۴ از ۶: غربالگری تکنیکال و الگوهای کلاسیک ${fa(members.length, 0)} نماد؛ این مرحله ممکن است چند دقیقه طول بکشد...`);
     const technical = await runPool(members, 3, async member => {
