@@ -1,11 +1,11 @@
-           <!doctype html>
+            <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.12</title>
+  <title>Smart Trader AI v6.2.13</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -127,6 +127,25 @@
     <p class="success">اتصال مستقیم به API عمومی TSETMC</p>
     <p class="warning">اطلاعات در زمان اجرای تحلیل از API عمومی TSETMC دریافت می‌شود؛ تاریخچه شاخص‌ها و قیمت‌ها روزانه است و تصویر دیده‌بان ممکن است درون‌روزی باشد. پخش پیوسته قیمت و ارسال سفارش فعال نیست.</p>
     <small>تشخیص پول هوشمند و امتیازهای غربالگری مدل‌های احتمالی و آزمایشی‌اند و باید با آزمون تاریخی ارزیابی شوند؛ تحلیل کامل عددی صورت‌های مالی کدال هنوز در این نسخه پیاده‌سازی نشده است.</small>
+  </section>
+
+  <section class="card" id="marketHoursPanel">
+    <h3>ساعات معاملاتی و وضعیت فعلی بازار</h3>
+    <div id="marketClockStatus" class="status" aria-live="polite">در حال تعیین ساعت رسمی تهران...</div>
+    <div class="tableWrap">
+      <table>
+        <thead><tr><th>نوع ابزار</th><th>پیش‌گشایش</th><th>ساعات معامله</th></tr></thead>
+        <tbody>
+          <tr><td>سهام، حق‌تقدم، ETF سهامی و مختلط</td><td>۸:۴۵ تا ۹</td><td>۹ تا ۱۳</td></tr>
+          <tr><td>اوراق و ETF درآمد ثابت</td><td>متفاوت؛ طبق مقررات بازار/نماد</td><td>۸:۳۰ تا ۱۸</td></tr>
+          <tr><td>گواهی سپرده شمش و سکه و صندوق‌های طلا</td><td>در اطلاعات مبنا مشخص نشده</td><td>۱۲ تا ۱۸</td></tr>
+          <tr><td>اوراق تسهیلات مسکن</td><td>در اطلاعات مبنا مشخص نشده</td><td>۹ تا ۱۵</td></tr>
+          <tr><td>آتی و اختیار معامله کالا</td><td>طبق مقررات قرارداد</td><td>ساعت اختصاصی قرارداد</td></tr>
+          <tr><td>عرضه اولیه و پذیره‌نویسی</td><td>طبق اطلاعیه ناظر</td><td>طبق اطلاعیه ناظر</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <small class="muted">روزهای معاملاتی سهام: شنبه تا چهارشنبه. در پیش‌گشایش فقط سفارش ثبت می‌شود و معامله‌ای انجام نمی‌شود. ساعت‌های ابزارهای دیگر باید در صورت تغییر مقررات یا اطلاعیه ناظر به‌روزرسانی شوند.</small>
   </section>
 
   <section class="card" id="marketPanel">
@@ -325,7 +344,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.12 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.13 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -410,6 +429,58 @@ function tehranTodayGregorian() {
   }).formatToParts(new Date());
   const get = (type) => parts.find((part) => part.type === type)?.value || '';
   return `${get('year')}${get('month')}${get('day')}`;
+}
+
+function tehranClockParts(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit',
+    weekday: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(date);
+  const get = (type) => parts.find((part) => part.type === type)?.value || '';
+  return {
+    year: get('year'), month: get('month'), day: get('day'), weekday: get('weekday'),
+    hour: Number(get('hour')), minute: Number(get('minute')), second: Number(get('second'))
+  };
+}
+
+function getEquitySessionPhase(dateValue, timeValue) {
+  const dateDigits = String(dateValue || '').replace(/\D/g, '');
+  const timeDigits = String(timeValue || '').replace(/\D/g, '').padStart(6, '0').slice(0, 6);
+  if (!/^\d{8}$/.test(dateDigits) || !/^\d{6}$/.test(timeDigits)) return 'unknown';
+  const year = Number(dateDigits.slice(0, 4));
+  const month = Number(dateDigits.slice(4, 6));
+  const day = Number(dateDigits.slice(6, 8));
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  // Tehran equity market working days: Saturday through Wednesday.
+  if (weekday === 4 || weekday === 5) return 'closed';
+  const minutes = Number(timeDigits.slice(0, 2)) * 60 + Number(timeDigits.slice(2, 4));
+  if (minutes < 8 * 60 + 45) return 'before-preopen';
+  if (minutes < 9 * 60) return 'preopen';
+  if (minutes < 13 * 60) return 'trading';
+  return 'after-close';
+}
+
+function updateMarketHoursPanel() {
+  const target = document.getElementById('marketClockStatus');
+  if (!target) return;
+  const now = tehranClockParts();
+  const date = `${now.year}${now.month}${now.day}`;
+  const time = `${String(now.hour).padStart(2, '0')}:${String(now.minute).padStart(2, '0')}:${String(now.second).padStart(2, '0')}`;
+  const phase = getEquitySessionPhase(date, time);
+  const labels = {
+    'before-preopen': 'پیش از پیش‌گشایش سهام',
+    preopen: 'پیش‌گشایش سهام؛ ثبت سفارش مجاز است اما معامله انجام نمی‌شود',
+    trading: 'ساعات انجام معاملات سهام و ETF سهامی/مختلط',
+    'after-close': 'پس از پایان معاملات سهام؛ داده جدید فقط snapshot پس از بازار است',
+    closed: 'امروز بازار سهام طبق تقویم هفتگی تعطیل است',
+    unknown: 'وضعیت ساعت بازار نامشخص است'
+  };
+  const dateLabel = new Intl.DateTimeFormat('fa-IR', {
+    timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date());
+  target.textContent = `زمان تهران: ${dateLabel}، ${time} | ${labels[phase]}.`;
+  target.className = `status ${phase === 'trading' ? 'success' : (phase === 'preopen' ? 'warning' : 'muted')}`;
 }
 
 function dailySessionLabel(dateValue) {
@@ -1519,7 +1590,8 @@ async function fetchIndexIntradayQuote(indexRow, options = {}) {
 }
 
 function isTodayIndexQuote(quote) {
-  return Boolean(quote && quote.date === tehranTodayGregorian() && quote.time && quote.level > 0);
+  return Boolean(quote && quote.date === tehranTodayGregorian() && quote.time
+    && quote.level > 0 && getEquitySessionPhase(quote.date, quote.time) === 'trading');
 }
 
 function buildIntradayIndexHistory(history, quote) {
@@ -1551,7 +1623,17 @@ function indexQuoteChangePercent(quote, history) {
 }
 
 function indexQuoteEventText(quote) {
-  return quote ? `${dateText(quote.date)} ساعت ${quote.time}` : 'فید درون‌روزی تأیید نشد';
+  if (!quote) return 'فید درون‌روزی تأیید نشد';
+  const phase = getEquitySessionPhase(quote.date, quote.time);
+  const phaseLabel = {
+    'before-preopen': 'پیش از پیش‌گشایش',
+    preopen: 'snapshot پیش‌گشایش؛ بدون انجام معامله',
+    trading: 'رویداد در ساعات معاملات',
+    'after-close': 'آخرین snapshot پس از پایان بازار',
+    closed: 'رویداد در روز تعطیل بازار سهام',
+    unknown: 'مرحله معاملاتی نامشخص'
+  }[phase] || 'مرحله معاملاتی نامشخص';
+  return `${dateText(quote.date)} ساعت ${quote.time} | ${phaseLabel}`;
 }
 
 async function loadIndustryIndices() {
@@ -2208,6 +2290,7 @@ function normalizeLiveStockSnapshot(instrumentCode, marketRow, quote) {
   const marketDate = eventCandidates[0]?.date || null;
   const marketTime = eventCandidates[0]?.time || null;
   const marketEventSource = eventCandidates[0]?.source || 'نامشخص';
+  const marketPhase = marketDate && marketTime ? getEquitySessionPhase(marketDate, marketTime) : 'unknown';
   const state = quote?.instrumentState || marketRow?.instrumentState || {};
 
   if (!(close > 0) && !(last > 0)) return null;
@@ -2225,6 +2308,7 @@ function normalizeLiveStockSnapshot(instrumentCode, marketRow, quote) {
     marketDate,
     marketTime,
     marketEventSource,
+    marketPhase,
     instrumentStatus: String(state.cEtavalTitle || state.cEtaval || '' ).trim() || 'در پاسخ مشخص نیست',
     receivedAt: new Date(),
     marketWatchAvailable: Boolean(marketRow),
@@ -2431,7 +2515,8 @@ function renderLiveClientTypeSnapshot(snapshot, liveQuote, latestDaily, error = 
   const exactNetValue = snapshot.exactValueAvailable ? snapshot.exactNetIndividualValue : null;
 
   const dataDateValid = quoteDateValid && explicitSnapshotDateMatches;
-  const canTreatAsLive = dataDateValid && volumeReconciles;
+  const inEquityTradingHours = liveQuote?.marketPhase === 'trading';
+  const canTreatAsLive = dataDateValid && volumeReconciles && inEquityTradingHours;
   const receiveTime = snapshot.receivedAt instanceof Date
     ? snapshot.receivedAt.toLocaleTimeString('fa-IR', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', second: '2-digit' })
     : 'نامشخص';
@@ -2470,6 +2555,7 @@ function renderLiveClientTypeSnapshot(snapshot, liveQuote, latestDaily, error = 
   } else {
     const reasons = [];
     if (!quoteDateValid) reasons.push('تاریخ/ساعت قیمت جاری با تاریخچه روزانه قابل تأیید نیست');
+    if (!inEquityTradingHours) reasons.push('رویداد خارج از ساعات انجام معاملات سهام است و snapshot زنده معاملاتی محسوب نمی‌شود');
     if (!explicitSnapshotDateMatches) reasons.push('تاریخ snapshot حقیقی/حقوقی با رویداد قیمت یکسان نیست');
     if (!buyReconciles) reasons.push('حجم خرید حقیقی+حقوقی با حجم فید تطبیق ندارد');
     if (!sellReconciles) reasons.push('حجم فروش حقیقی+حقوقی با حجم فید تطبیق ندارد');
@@ -2715,7 +2801,16 @@ async function loadStock(item) {
       if (liveUsableForEntry) {
         $('entry').value = String(livePrice);
         $('calcResult').textContent = `قیمت پیش‌فرض ماشین‌حساب از آخرین داده آنلاین TSETMC برابر ${fa(livePrice, 0)} ریال است؛ رویداد بازار ${liveDateLabel} ساعت ${liveTimeLabel}. این عدد صرفاً مبنای محاسبه است، نه پیشنهاد خرید.`;
-        setStatus('liveQuoteStatus', `تاریخ رویداد فید معتبر است؛ منبع تاریخ/ساعت: ${live.marketEventSource}. از تاریخ آخرین رکورد روزانه عقب‌تر نیست؛ قیمت آنلاین مبنای گزارش و پیش‌فرض ماشین‌حساب شد.`, 'success');
+        const phaseNotes = {
+          trading: 'رویداد در ساعات انجام معاملات ثبت شده است.',
+          preopen: 'رویداد مربوط به پیش‌گشایش است؛ در این مرحله معامله‌ای انجام نمی‌شود.',
+          'before-preopen': 'رویداد پیش از شروع پیش‌گشایش ثبت شده است.',
+          'after-close': 'این داده snapshot پس از پایان معاملات است، نه فید زنده حین بازار.',
+          closed: 'این رویداد در روز تعطیل هفتگی بازار سهام ثبت شده است.',
+          unknown: 'مرحله معاملاتی از زمان رویداد قابل تعیین نیست.'
+        };
+        const phaseIsTrading = live.marketPhase === 'trading';
+        setStatus('liveQuoteStatus', `تاریخ رویداد فید معتبر است؛ منبع تاریخ/ساعت: ${live.marketEventSource}. ${phaseNotes[live.marketPhase] || phaseNotes.unknown} قیمت برای مشاهده و محاسبه در دسترس است، اما خارج از ساعات معامله به‌عنوان قیمت لحظه‌ای حین بازار تفسیر نمی‌شود.`, phaseIsTrading ? 'success' : 'warning');
       } else if (!live.marketDate) {
         $('entry').value = '';
         $('calcResult').textContent = 'قیمت ورود خودکار تنظیم نشد؛ فید قیمت دریافت شده اما تاریخ رویداد از پاسخ TSETMC قابل تأیید نیست.';
@@ -4568,6 +4663,9 @@ async function runFullMarketScan() {
     button.disabled = false;
   }
 }
+
+updateMarketHoursPanel();
+window.setInterval(updateMarketHoursPanel, 15000);
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
