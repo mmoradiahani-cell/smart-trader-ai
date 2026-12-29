@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.1</title>
+  <title>Smart Trader AI v6.2.2</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -209,6 +209,7 @@
       <h2>۴. آخرین اطلاعات آنلاین نماد و تاریخچه روزانه</h2>
       <div id="priceDate" class="muted"></div>
       <div id="liveQuoteStatus" class="status" aria-live="polite">در انتظار دریافت آخرین داده بازار</div>
+      <div id="liveQuoteDiagnostics" class="muted" aria-live="polite"></div>
       <div id="priceMetrics" class="grid"></div>
     </section>
 
@@ -315,7 +316,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.1 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.2 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -392,6 +393,21 @@ function dateText(value) {
   const jm = days < 186 ? 1 + Math.floor(days / 31) : 7 + Math.floor((days - 186) / 30);
   const jd = days < 186 ? 1 + (days % 31) : 1 + ((days - 186) % 30);
   return `${jy}/${String(jm).padStart(2, '0')}/${String(jd).padStart(2, '0')}`;
+}
+
+function tehranTodayGregorian() {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(new Date());
+  const get = (type) => parts.find((part) => part.type === type)?.value || '';
+  return `${get('year')}${get('month')}${get('day')}`;
+}
+
+function dailySessionLabel(dateValue) {
+  const date = String(dateValue || '');
+  return date && date === tehranTodayGregorian()
+    ? 'امروز (کندل روزانه)'
+    : `آخرین جلسه دارای داده (${dateText(date)})`;
 }
 
 function normalizeFaText(value) {
@@ -1787,6 +1803,53 @@ function firstPositiveAcross(sources, keys) {
   return null;
 }
 
+function unwrapClosingPriceQuote(payload) {
+  if (!payload || typeof payload !== 'object') return { quote: null, key: 'پاسخ خالی' };
+  const directKeys = ['closingPriceInfo', 'ClosingPriceInfo', 'closingpriceinfo'];
+  for (const key of directKeys) {
+    const value = payload[key];
+    if (value && typeof value === 'object' && !Array.isArray(value)) return { quote: value, key };
+  }
+  for (const [key, value] of Object.entries(payload)) {
+    if (/closing.*price.*info/i.test(key) && value && typeof value === 'object' && !Array.isArray(value)) {
+      return { quote: value, key };
+    }
+  }
+  const priceFields = ['pClosing', 'pDrCotVal', 'pcl', 'pdv', 'lastPrice', 'last'];
+  if (priceFields.some((key) => Object.prototype.hasOwnProperty.call(payload, key))) {
+    return { quote: payload, key: 'بدنه مستقیم پاسخ' };
+  }
+  for (const key of ['data', 'result', 'value']) {
+    const nested = payload[key];
+    if (nested && typeof nested === 'object' && !Array.isArray(nested)
+        && priceFields.some((field) => Object.prototype.hasOwnProperty.call(nested, field))) {
+      return { quote: nested, key };
+    }
+  }
+  return { quote: null, key: `کلیدهای پاسخ: ${Object.keys(payload).slice(0, 8).join(', ') || 'بدون کلید'}` };
+}
+
+function summarizeLiveQuoteDiagnostics(details) {
+  if (!details) return '';
+  const yesNo = (value) => value ? 'یافت شد' : 'یافت نشد';
+  const pieces = [
+    `کد نماد: ${details.requestedCode || 'نامشخص'}`,
+    `ردیف متناظر دیده‌بان: ${yesNo(details.marketRowFound)}`,
+    `تعداد ردیف‌های دیده‌بان: ${details.watchRows ?? 'نامشخص'}`,
+    `کدهای شاخص‌شده: ${details.indexedCodes ?? 'نامشخص'}`,
+    `پاسخ مظنه: ${yesNo(details.quoteFound)}`,
+    `ساختار مظنه: ${details.quoteKey || 'نامشخص'}`,
+    `کد داخل مظنه: ${details.quoteCode || 'ندارد'}`,
+    `فیلدهای قیمت: ${details.quoteFields?.join(', ') || 'تشخیص داده نشد'}`,
+    `آخرین معامله: ${details.quoteLast ?? 'ناموجود'}`,
+    `قیمت پایانی: ${details.quoteClose ?? 'ناموجود'}`,
+    `فیلدهای ردیف دیده‌بان: ${details.marketRowFields?.join(', ') || 'ردیف یافت نشد'}`,
+    `خطای دیده‌بان: ${details.watchError || 'ندارد'}`,
+    `خطای مظنه: ${details.quoteError || 'ندارد'}`
+  ];
+  return `جزئیات عیب‌یابی فید: ${pieces.join(' | ')}`;
+}
+
 function normalizeLiveStockSnapshot(instrumentCode, marketRow, quote) {
   const targetCode = String(instrumentCode);
   const rowCode = String(marketRow?.insCode ?? marketRow?.inscode ?? '');
@@ -1836,6 +1899,10 @@ async function fetchLiveMarketWatchIndex() {
   const path = '/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&paperTypes%5B0%5D=1&paperTypes%5B1%5D=2&paperTypes%5B2%5D=3&paperTypes%5B3%5D=4&paperTypes%5B4%5D=5&paperTypes%5B5%5D=6&paperTypes%5B6%5D=7&paperTypes%5B7%5D=8&paperTypes%5B8%5D=9&showTraded=false&withBestLimits=false&hEven=0&RefID=0';
   const payload = await api(path, 25000);
   const rows = responseArray(payload, ['marketwatch']);
+  window.lastLiveWatchDiagnostics = {
+    rows: rows.length,
+    topLevelKeys: payload && typeof payload === 'object' ? Object.keys(payload).slice(0, 10) : []
+  };
   if (rows.length < 50) throw new Error(`تعداد ردیف‌های فید بازار کافی نیست (${rows.length}).`);
   const index = new Map();
   rows.forEach((row) => {
@@ -1849,10 +1916,13 @@ async function fetchLiveMarketWatchIndex() {
     if (!previous || stamp >= previousStamp) index.set(code, row);
   });
   if (index.size < 50) throw new Error(`کدهای معتبر فید بازار کافی نیست (${index.size}).`);
+  window.lastLiveWatchDiagnostics = { ...(window.lastLiveWatchDiagnostics || {}), indexedCodes: index.size };
   return index;
 }
 
 async function fetchLiveStockSnapshot(instrumentCode, marketIndex = null) {
+  window.lastLiveQuoteDiagnostics = null;
+  window.lastLiveWatchDiagnostics = null;
   const code = String(instrumentCode);
   let marketIndexPromise;
   if (marketIndex instanceof Map) {
@@ -1868,25 +1938,39 @@ async function fetchLiveStockSnapshot(instrumentCode, marketIndex = null) {
   const index = watchResult.status === 'fulfilled' ? watchResult.value : null;
   const marketRow = index instanceof Map ? (index.get(code) || null) : null;
   const quotePayload = quoteResult.status === 'fulfilled' ? quoteResult.value : null;
-  const quote = quotePayload?.closingPriceInfo || null;
-  const live = normalizeLiveStockSnapshot(code, marketRow, quote);
-  if (!live) {
-    const reasons = [];
-    if (watchResult.status === 'rejected') reasons.push(`دیده‌بان: ${watchResult.reason?.message || 'ناموفق'}`);
-    if (quoteResult.status === 'rejected') reasons.push(`قیمت تکی: ${quoteResult.reason?.message || 'ناموفق'}`);
-    throw new Error(`مظنه معتبر نماد از TSETMC دریافت نشد.${reasons.length ? ` ${reasons.join(' | ')}` : ''}`);
-  }
-  return {
-    ...live,
+  const unwrapped = unwrapClosingPriceQuote(quotePayload);
+  const quote = unwrapped.quote;
+  const quoteCode = String(quote?.insCode ?? quote?.inscode ?? '');
+  const quoteFields = quote ? ['pClosing', 'pDrCotVal', 'pcl', 'pdv', 'lastPrice', 'last', 'dEven', 'hEven']
+    .filter((key) => quote[key] !== undefined && quote[key] !== null) : [];
+  const diagnostics = {
+    requestedCode: code,
+    watchRows: window.lastLiveWatchDiagnostics?.rows ?? null,
+    indexedCodes: window.lastLiveWatchDiagnostics?.indexedCodes ?? (index instanceof Map ? index.size : null),
+    marketRowFound: Boolean(marketRow),
+    marketRowCode: String(marketRow?.insCode ?? marketRow?.inscode ?? ''),
+    marketRowFields: marketRow ? Object.keys(marketRow).filter((key) => /inscode|pcl|pdv|closing|even|time|volume|cap/i.test(key)).slice(0, 20) : [],
+    quoteFound: Boolean(quote),
+    quoteKey: unwrapped.key,
+    quoteCode,
+    quoteFields,
+    quoteClose: firstPositiveAcross([quote], ['pClosing', 'pcl', 'close']),
+    quoteLast: firstPositiveAcross([quote], ['pDrCotVal', 'pdv', 'pl', 'lastPrice', 'last']),
     watchError: watchResult.status === 'rejected' ? watchResult.reason?.message || 'خطای نامشخص' : '',
     quoteError: quoteResult.status === 'rejected' ? quoteResult.reason?.message || 'خطای نامشخص' : ''
   };
+  window.lastLiveQuoteDiagnostics = diagnostics;
+  const live = normalizeLiveStockSnapshot(code, marketRow, quote);
+  if (!live) {
+    throw new Error(`مظنه معتبر نماد از TSETMC دریافت نشد. ${summarizeLiveQuoteDiagnostics(diagnostics)}`);
+  }
+  return { ...live, watchError: diagnostics.watchError, quoteError: diagnostics.quoteError, diagnostics };
 }
 
 function clearStockPanels() {
   const ids = [
     'infoMetrics', 'priceMetrics', 'smartMetrics', 'flowRows', 'moneyMetrics',
-    'volumeMetrics', 'technicalMetrics', 'historyRows', 'patternResults', 'liveQuoteStatus'
+    'volumeMetrics', 'technicalMetrics', 'historyRows', 'patternResults', 'liveQuoteStatus', 'liveQuoteDiagnostics'
   ];
   ids.forEach((id) => $(id).replaceChildren());
   $('smartExplanation').textContent = '';
@@ -2080,9 +2164,10 @@ async function loadStock(item) {
       metric('بیشترین قیمت سال', fa(info.maxYear, 0), 'ریال')
     );
 
+    const liveRequestStartedAt = new Date();
     const livePromise = fetchLiveStockSnapshot(instrumentCode)
-      .then((data) => ({ data, error: null }))
-      .catch((error) => ({ data: null, error }));
+      .then((data) => ({ data, error: null, attemptedAt: liveRequestStartedAt }))
+      .catch((error) => ({ data: null, error, attemptedAt: liveRequestStartedAt }));
     const historyResponse = await api(`/ClosingPrice/GetClosingPriceDailyList/${instrumentCode}/365`);
     const rawPrices = Array.isArray(historyResponse.closingPriceDaily) ? historyResponse.closingPriceDaily : [];
     const prices = rawPrices
@@ -2099,7 +2184,9 @@ async function loadStock(item) {
     const latest = prices[prices.length - 1];
     const liveOutcome = await livePromise;
     const live = liveOutcome.data;
-    const receivedAt = live?.receivedAt instanceof Date ? live.receivedAt : null;
+    const diagnosticDetails = live?.diagnostics || window.lastLiveQuoteDiagnostics || null;
+    $('liveQuoteDiagnostics').textContent = summarizeLiveQuoteDiagnostics(diagnosticDetails);
+    const receivedAt = live?.receivedAt instanceof Date ? live.receivedAt : (liveOutcome.attemptedAt instanceof Date ? liveOutcome.attemptedAt : null);
     const received = receivedAt
       ? receivedAt.toLocaleTimeString('fa-IR', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', second: '2-digit' })
       : 'نامشخص';
@@ -2141,7 +2228,7 @@ async function loadStock(item) {
         $('liveQuoteStatus').textContent += ` یکی از مسیرهای تکمیلی دریافت خطا داشت: ${warning}`;
       }
     } else {
-      $('priceDate').textContent = `داده آنلاین معتبر دریافت نشد | آخرین رکورد تاریخچه روزانه: ${dateText(latest.dEven)} | دریافت پاسخ در: ${received}`;
+      $('priceDate').textContent = `داده آنلاین معتبر دریافت نشد | آخرین رکورد تاریخچه روزانه: ${dateText(latest.dEven)} | زمان تلاش برای دریافت فید: ${received}`;
       $('entry').value = '';
       $('calcResult').textContent = 'قیمت ورود خودکار تنظیم نشد؛ برای جلوگیری از استفاده اشتباه از قیمت روز کاری قبل، ابتدا باید فید آنلاین نماد با تاریخ رویداد معتبر دریافت شود.';
       setStatus('liveQuoteStatus', `دریافت داده آنلاین ناموفق بود: ${liveOutcome.error?.message || 'خطای نامشخص'}. تاریخچه روزانه فقط برای تحلیل روند نگه داشته شد.`, 'danger');
@@ -2251,7 +2338,8 @@ function renderSmartMoney(prices, clientMap, joinedRows) {
   const buyMatch = Math.abs(sumBuyVolume - marketVolume) <= Math.max(1, marketVolume * 0.001);
   const sellMatch = Math.abs(sumSellVolume - marketVolume) <= Math.max(1, marketVolume * 0.001);
 
-  $('moneyDate').textContent = `آخرین تاریخ دارای داده حقیقی/حقوقی: ${dateText(latestPrice.dEven)}`;
+  const sessionLabel = dailySessionLabel(latestPrice.dEven);
+  $('moneyDate').textContent = `آخرین تاریخ دارای داده حقیقی/حقوقی: ${dateText(latestPrice.dEven)} | مبنای برچسب‌ها: ${sessionLabel}`;
   setStatus(
     'moneyStatus',
     `تاریخچه کامل: ${fa(clientMap.size, 0)} رکورد | تطبیق حجم خرید: ${buyMatch ? 'سازگار' : 'نیازمند بررسی'} | تطبیق حجم فروش: ${sellMatch ? 'سازگار' : 'نیازمند بررسی'}`,
@@ -2259,7 +2347,7 @@ function renderSmartMoney(prices, clientMap, joinedRows) {
   );
 
   $('moneyMetrics').append(
-    metric('خالص خرید حقیقی امروز', toman(latestJoined.netValue), 'تومان'),
+    metric(`خالص خرید حقیقی ${sessionLabel}`, toman(latestJoined.netValue), 'تومان'),
     metric('میانگین خرید هر کد حقیقی', fa(averageBuy), 'سهم'),
     metric('میانگین فروش هر کد حقیقی', fa(averageSell), 'سهم'),
     metric('قدرت خریدار به فروشنده', power ? power.toFixed(2) : 'نامشخص'),
@@ -2335,19 +2423,19 @@ function renderSmartMoney(prices, clientMap, joinedRows) {
 
   setStatus('smartSignal', `${label} | امتیاز آزمایشی: ${score} از ۱۰۰`, signalType);
   $('smartMetrics').append(
-    metric('جریان پول امروز نسبت به معاملات', latestJoined.flowPct.toFixed(2), '٪'),
+    metric(`جریان پول ${sessionLabel} نسبت به معاملات`, latestJoined.flowPct.toFixed(2), '٪'),
     metric('نسبت جریان پول ۳ روزه', s3.flowPct.toFixed(2), '٪'),
     metric('نسبت جریان پول ۵ روزه', s5.flowPct.toFixed(2), '٪'),
     metric('نسبت جریان پول ۱۰ روزه', s10.flowPct.toFixed(2), '٪'),
-    metric('حجم امروز / میانگین ۲۰ روز', rvol20.toFixed(2), 'برابر'),
-    metric('حجم امروز / میانگین ۵۰ روز', rvol50.toFixed(2), 'برابر'),
-    metric('ارزش معاملات امروز / میانگین ۲۰ روز', turnoverRatio20.toFixed(2), 'برابر'),
+    metric(`حجم ${sessionLabel} / میانگین ۲۰ روز`, rvol20.toFixed(2), 'برابر'),
+    metric(`حجم ${sessionLabel} / میانگین ۵۰ روز`, rvol50.toFixed(2), 'برابر'),
+    metric(`ارزش معاملات ${sessionLabel} / میانگین ۲۰ روز`, turnoverRatio20.toFixed(2), 'برابر'),
     metric('تداوم روزهای مثبت در ۱۰ روز', (positivePersistence * 100).toFixed(0), '٪'),
-    metric('خالص حجم حقیقی امروز', latestJoined.netVolumePct.toFixed(2), '٪'),
+    metric(`خالص حجم حقیقی ${sessionLabel}`, latestJoined.netVolumePct.toFixed(2), '٪'),
     metric('Z حجم لگاریتمی نسبت به ۵۰ جلسه', volumeZScore === null ? 'داده ناکافی' : volumeZScore.toFixed(2))
   );
 
-  $('smartExplanation').textContent = `قدرت خریدار حقیقی امروز: ${power ? power.toFixed(2) : 'نامشخص'} | بازده ۵ جلسه اخیر: ${return5.toFixed(2)}٪ | روزهای منفی جریان پول در ۱۰ جلسه: ${fa(s10.negativeDays, 0)} از ۱۰. امتیاز و آستانه‌ها آزمایشی‌اند و هنوز با آزمون خارج از نمونه بورس ایران بهینه‌سازی نشده‌اند.`;
+  $('smartExplanation').textContent = `قدرت خریدار حقیقی ${sessionLabel}: ${power ? power.toFixed(2) : 'نامشخص'} | بازده ۵ جلسه اخیر: ${return5.toFixed(2)}٪ | روزهای منفی جریان پول در ۱۰ جلسه: ${fa(s10.negativeDays, 0)} از ۱۰. امتیاز و آستانه‌ها آزمایشی‌اند و هنوز با آزمون خارج از نمونه بورس ایران بهینه‌سازی نشده‌اند.`;
 }
 
 function calculateLogVolumeZScore(prices, lastIndex) {
@@ -2368,6 +2456,7 @@ function calculateLogVolumeZScore(prices, lastIndex) {
 function renderVolumeMetrics(prices) {
   const lastIndex = prices.length - 1;
   const latest = prices[lastIndex];
+  const sessionLabel = dailySessionLabel(latest.dEven);
   const prior20 = prices.slice(Math.max(0, lastIndex - 20), lastIndex).map((row) => number(row.qTotTran5J)).filter((value) => value > 0);
   const prior50 = prices.slice(Math.max(0, lastIndex - 50), lastIndex).map((row) => number(row.qTotTran5J)).filter((value) => value > 0);
   const avg20 = average(prior20);
@@ -2377,7 +2466,7 @@ function renderVolumeMetrics(prices) {
   const zScore = calculateLogVolumeZScore(prices, lastIndex);
 
   $('volumeMetrics').append(
-    metric('حجم امروز', fa(latest.qTotTran5J, 0), 'سهم'),
+    metric(`حجم ${sessionLabel}`, fa(latest.qTotTran5J, 0), 'سهم'),
     metric('میانگین ۲۰ جلسه قبل', fa(avg20, 0), 'سهم'),
     metric('میانگین ۵۰ جلسه قبل', fa(avg50, 0), 'سهم'),
     metric('نسبت حجم به میانگین ۲۰', ratio20.toFixed(2), 'برابر'),
