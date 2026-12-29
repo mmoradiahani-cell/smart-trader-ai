@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.24</title>
+  <title>Smart Trader AI v6.2.25</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -200,14 +200,150 @@
       .industryRankTable { font-size: 8px; }
       .industryRankTable th, .industryRankTable td { padding: 3px 1px; line-height: 1.4; }
     }
+
+    /* v6.2.25: visual clarity layer. No analytical or data logic is changed. */
+    :root {
+      --ui-bg: #0b1422;
+      --ui-panel: #17263a;
+      --ui-panel-deep: #101d2e;
+      --ui-border: #344a65;
+      --ui-accent: #65b7ff;
+      --ui-text: #f1f6fc;
+      --ui-muted: #b6c3d3;
+    }
+    html { scroll-behavior: smooth; scroll-padding-top: 86px; }
+    body { background: var(--ui-bg); color: var(--ui-text); padding: 18px; line-height: 1.85; }
+    main { max-width: 1240px; }
+    .app-header {
+      display:flex; align-items:center; justify-content:space-between; gap:18px; flex-wrap:wrap;
+      margin: 0 0 12px; padding: 18px 20px; border:1px solid var(--ui-border);
+      border-radius:18px; background:linear-gradient(125deg,#1b304b 0%,#142235 62%,#112033 100%);
+      box-shadow:0 12px 28px rgba(0,0,0,.16);
+    }
+    .app-brand { display:flex; align-items:center; gap:14px; }
+    .app-mark { display:grid; place-items:center; width:48px; height:48px; border-radius:14px; color:#071525;
+      background:linear-gradient(145deg,#8bd0ff,#4b9fe8); font-weight:900; letter-spacing:-1px; }
+    .app-header h1 { margin:0; font-size:25px; line-height:1.35; letter-spacing:.1px; }
+    .app-subtitle { margin:3px 0 0; color:#c4d2e2; font-size:13px; }
+    .app-tags { display:flex; gap:7px; flex-wrap:wrap; }
+    .app-tags span { padding:4px 9px; border:1px solid #49627f; border-radius:999px; color:#d5e8f9; background:rgba(7,20,36,.38); font-size:11px; }
+    .quick-nav { position:sticky; top:0; z-index:20; display:flex; gap:7px; align-items:center; overflow-x:auto;
+      margin:0 0 12px; padding:9px; border:1px solid #2d4057; border-radius:13px;
+      background:rgba(12,23,38,.94); backdrop-filter:blur(10px); scrollbar-width:thin; }
+    .quick-nav a { flex:0 0 auto; display:inline-block; padding:6px 11px; border:1px solid #3d5875; border-radius:9px;
+      color:#d9ebfb; text-decoration:none; background:#172a40; font-size:12px; transition:background .15s,border-color .15s; }
+    .quick-nav a:hover, .quick-nav a:focus-visible { background:#234b70; border-color:#73bfff; outline:none; }
+    .workflow-strip { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:8px;
+      margin:0 0 15px; padding:9px 12px; border:1px solid #30465f; border-radius:11px; background:#111f31;
+      color:#d0ddeb; font-size:12px; }
+    .workflow-strip strong { color:#8bcaff; margin-left:4px; }
+    .workflow-strip i { color:#7694b2; font-style:normal; }
+    .card { margin:15px 0; padding:18px; border-color:#344a65; border-radius:15px; background:var(--ui-panel); box-shadow:0 8px 20px rgba(0,0,0,.10); }
+    .card > h2 { margin:0 0 13px; padding:0 12px 2px 0; border-right:4px solid var(--ui-accent); color:#f5f9ff; font-size:18px; line-height:1.6; }
+    .card > h3 { margin:17px 0 9px; color:#dceeff; font-size:14px; }
+    .card > p.muted:first-of-type { margin-top:0; }
+    .muted, small { color:var(--ui-muted); }
+    .status { padding:11px 13px; border:1px solid #334a64; background:var(--ui-panel-deep); line-height:1.8; }
+    .grid { grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:11px; }
+    .metric { padding:13px; border:1px solid #2f4560; border-radius:11px; background:#102034; }
+    .metric strong { margin-top:3px; font-size:17px; line-height:1.55; }
+    .market-dashboard-block { padding:15px; border-color:#3a526f; background:#14243a; }
+    .market-light-card { min-height:96px; padding:12px; border-color:#344e6c; background:#102035; }
+    .market-gauge-face { border:1px solid #334b67; background:#0e1c2e; }
+    .market-history-note, .market-component-source { color:#b9c9da; }
+    .signalGroup, .pattern { padding:13px; border:1px solid #2f4560; border-radius:11px; background:#102035; }
+    .signalMeta { font-size:12px; }
+    .pattern { margin:10px 0; }
+    .pattern strong { margin-bottom:5px; color:#e5f1fc; }
+    .resultItem { margin:7px 0; padding:11px 13px; border:1px solid #3b5877; border-radius:10px; background:#1b3450; line-height:1.7; }
+    input, button, textarea { border-radius:10px; }
+    input, textarea { border-color:#4b627c; background:#0c1a2b; }
+    input:focus, textarea:focus { outline:2px solid #65b7ff; outline-offset:1px; border-color:#65b7ff; }
+    button { padding:10px 15px; font-weight:700; box-shadow:0 3px 10px rgba(17,83,180,.20); }
+    button:hover { filter:brightness(1.12); }
+    button:focus-visible { outline:2px solid #9bd5ff; outline-offset:2px; }
+    .tableWrap { max-width:100%; overflow-x:auto; border:1px solid #30465f; border-radius:10px; }
+    table { min-width:650px; font-size:12px; }
+    th { position:sticky; top:0; z-index:1; background:#1b3048; color:#d5e6f6; }
+    td { color:#e0e9f3; }
+    tbody tr:nth-child(even) td { background:rgba(10,25,42,.28); }
+    tbody tr:hover td { background:rgba(82,153,213,.10); }
+    .table-hint { margin:8px 2px; color:#b6c3d3; font-size:11px; }
+    .industryRankWrap { overflow-x:auto; }
+    .industryRankTable { min-width:1120px; width:100%; table-layout:auto; white-space:normal; font-size:12px; }
+    .industryRankTable th, .industryRankTable td { padding:8px 7px; line-height:1.65; overflow-wrap:normal; word-break:normal; }
+    .industryRankTable th { white-space:normal; }
+    .industryRankTable td:nth-child(2) { min-width:145px; text-align:right; }
+    .industryRankTable tbody tr.industryEligibleRow td { background:rgba(48,145,91,.18); }
+    .industryRankTable tbody tr.industryEligibleRow:hover td { background:rgba(48,145,91,.28); }
+    canvas { border:1px solid #2c425d; }
+    details.subPanel { margin:14px 0; padding:12px 14px; border:1px solid #405773; border-radius:11px; background:#122239; }
+    details.subPanel > summary { cursor:pointer; color:#e3f0fd; font-weight:700; padding:3px 0; }
+    details.subPanel[open] > summary { margin-bottom:10px; color:#8bcaff; }
+    section[id], div[id$="Panel"] { scroll-margin-top:86px; }
+    #connectionPanel { border-top:3px solid #4b9fe8; }
+    #marketPanel { border-top:3px solid #55b4ed; }
+    #industryPanel { border-top:3px solid #6dbea0; }
+    #autoScreenPanel { border-top:3px solid #a68be9; }
+    #stockSummaryPanel { border-top:3px solid #6dbea0; }
+    #riskPanel { border-top:3px solid #e8b64b; }
+    .stockPanel > .card { margin:11px 0; padding:15px; background:#15243a; }
+    .stockPanel > .card > h2 { font-size:16px; border-right-color:#7899ba; }
+    #notesPanel textarea { min-height:120px; }
+    @media (max-width:700px) {
+      body { padding:9px; }
+      .app-header { padding:14px; }
+      .app-header h1 { font-size:21px; }
+      .app-mark { width:42px; height:42px; }
+      .quick-nav { top:0; margin-left:-1px; margin-right:-1px; }
+      .workflow-strip { justify-content:flex-start; }
+      .card { padding:14px; margin:11px 0; }
+      .card > h2 { font-size:16px; }
+      .grid { grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); }
+      .market-light-card { min-height:82px; }
+      .tableWrap { overscroll-behavior-x:contain; }
+      .industryRankTable { min-width:1120px; font-size:12px; }
+    }
+    @media (max-width:420px) {
+      .app-tags { width:100%; }
+      .grid { grid-template-columns:1fr 1fr; }
+      .metric { padding:10px; }
+      .metric strong { font-size:14px; }
+      .quick-nav a { font-size:11px; padding:6px 9px; }
+    }
+
   </style>
 </head>
 <body>
-<main>
-  <h1>Smart Trader AI</h1>
-  <p class="muted">دستیار تحلیل و مدیریت معاملات بورس ایران</p>
+<main id="top">
+  <header class="app-header">
+    <div class="app-brand">
+      <div class="app-mark" aria-hidden="true">ST</div>
+      <div>
+        <h1>Smart Trader AI</h1>
+        <p class="app-subtitle">دستیار تحلیل و مدیریت معاملات بورس ایران</p>
+      </div>
+    </div>
+    <div class="app-tags" aria-label="ویژگی‌های برنامه">
+      <span>داده TSETMC</span><span>فقط خواندن</span><span>بدون سفارش‌گذاری</span>
+    </div>
+  </header>
 
-  <section class="card">
+  <nav class="quick-nav" aria-label="دسترسی سریع به بخش‌های برنامه">
+    <a href="#marketPanel">نمای کلی بازار</a>
+    <a href="#industryPanel">صنایع</a>
+    <a href="#autoScreenPanel">غربالگری</a>
+    <a href="#symbolSearchPanel">جست‌وجوی نماد</a>
+    <a href="#stockSummaryPanel">تحلیل نماد</a>
+    <a href="#riskPanel">مدیریت ریسک</a>
+  </nav>
+
+  <div class="workflow-strip">
+    <strong>مسیر پیشنهادی تحلیل</strong>
+    <span>۱. کلیت بازار</span><i>←</i><span>۲. صنایع</span><i>←</i><span>۳. غربالگری</span><i>←</i><span>۴. بررسی نماد</span><i>←</i><span>۵. مدیریت ریسک</span>
+  </div>
+
+  <section class="card" id="connectionPanel">
     <h3>وضعیت اتصال</h3>
     <p class="success">اتصال مستقیم به API عمومی TSETMC</p>
     <p class="warning">اطلاعات در زمان اجرای تحلیل از API عمومی TSETMC دریافت می‌شود؛ تاریخچه شاخص‌ها و قیمت‌ها روزانه است و تصویر دیده‌بان ممکن است درون‌روزی باشد. پخش پیوسته قیمت و ارسال سفارش فعال نیست.</p>
@@ -310,6 +446,7 @@
     <div id="industryRankStatus" class="status" aria-live="polite">پس از دریافت فهرست صنایع، تحلیل خودکار را اجرا کنید.</div>
     <div id="industryRankMeta" class="muted"></div>
     <p class="muted"><small><span class="industryEligibleLegend">✓ واجد شرایط</span> ردیف سبز یعنی صنعت تمام شروط غربالگری اولیه را گذرانده و برای بررسی نمادها مجاز است؛ این وضعیت به‌تنهایی توصیه خرید نیست.</small></p>
+    <p class="table-hint">جدول کامل ۱۲ستونی است؛ برای دیدن ستون‌های سمت چپ و راست، جدول را افقی پیمایش کنید.</p>
     <div class="tableWrap industryRankWrap"><table class="industryRankTable"><thead><tr><th>رتبه</th><th>صنعت</th><th>بازده ۲۰ جلسه</th><th>برتری ۲۰ جلسه</th><th>برتری ۶۰ جلسه</th><th>قدرت نسبی</th><th>RSI روزانه</th><th>RSI موقت/پایان‌جلسه</th><th>تغییر امروز</th><th>زمان snapshot</th><th>جلسات مشترک</th><th>امتیاز</th></tr></thead><tbody id="industryRankRows"></tbody></table></div>
     <div id="industryTopPick" class="status"></div>
     <div id="industryStatus" class="status" aria-live="polite">برای دریافت فهرست صنایع، دکمه را بزنید.</div>
@@ -344,8 +481,8 @@
     <p class="muted"><small>امتیاز، احتمال سود نیست. نماد منتخب تا زمان استخراج و مقایسه معتبر صورت‌های مالی، «نامزد بررسی» است و سیگنال قطعی خرید محسوب نمی‌شود. اگر داده بازار، تاریخچه، پول حقیقی یا تاریخ/قیمت آنلاین نماد قابل‌تأیید نباشد، برنامه از انتخاب اجباری خودداری می‌کند.</small></p>
   </section>
 
-  <section class="card">
-    <h2>۲. جست‌وجوی نماد</h2>
+  <section class="card" id="symbolSearchPanel">
+    <h2>۳. جست‌وجوی نماد</h2>
     <input id="symbol" placeholder="نام یا نماد ابزار، مثلاً فولاد یا اهرم">
     <button id="searchBtn" type="button" onclick="searchSymbol()">جست‌وجو در بورس</button>
     <div id="searchStatus" class="muted" aria-live="polite"></div>
@@ -353,23 +490,23 @@
   </section>
 
   <div id="stockPanel" class="hidden">
-    <section class="card">
-      <h2>۳. مشخصات نماد</h2>
+    <section class="card" id="stockSummaryPanel">
+      <h2>۴. مشخصات نماد</h2>
       <h2 id="stockName">-</h2>
       <p id="stockMeta" class="muted"></p>
       <div id="infoMetrics" class="grid"></div>
     </section>
 
-    <section class="card">
-      <h2>۴. آخرین اطلاعات آنلاین نماد و تاریخچه روزانه</h2>
+    <section class="card" id="stockQuotePanel">
+      <h2>۵. آخرین قیمت ثبت‌شده و تاریخچه روزانه</h2>
       <div id="priceDate" class="muted"></div>
       <div id="liveQuoteStatus" class="status" aria-live="polite">در انتظار دریافت آخرین داده بازار</div>
       <div id="liveQuoteDiagnostics" class="muted" aria-live="polite"></div>
       <div id="priceMetrics" class="grid"></div>
     </section>
 
-    <section class="card">
-      <h2>۵. جریان حقیقی/حقوقی آنلاین و تحلیل تاریخی پول هوشمند</h2>
+    <section class="card" id="stockFlowPanel">
+      <h2>۶. جریان حقیقی/حقوقی و تحلیل پول هوشمند</h2>
       <h3 id="liveFlowHeading">آخرین snapshot حقیقی/حقوقی TSETMC</h3>
       <p class="muted">این بخش آخرین snapshot دریافتی ClientType را نشان می‌دهد. فقط وقتی زمان رویداد، ساعات معامله و تطبیق حجم تأیید شود، داده «جاری حین معاملات» نام می‌گیرد؛ خارج از آن، به‌عنوان آخرین snapshot غیرزنده نمایش داده می‌شود. API فعلی ممکن است فقط حجم و تعداد خریداران/فروشندگان را ارائه کند؛ ارزش برآوردی با ارزش واقعی تفکیک می‌شود.</p>
       <div id="liveFlowStatus" class="status" aria-live="polite">در انتظار دریافت تصویر جاری حقیقی/حقوقی</div>
@@ -400,55 +537,55 @@
       <p class="muted"><small>نسبت جریان پول = مجموع خالص ارزش خرید حقیقی ÷ مجموع ارزش معاملات همان بازه. داده‌ها به ریال دریافت و برای نمایش به تومان تبدیل می‌شوند.</small></p>
     </section>
 
-    <section class="card">
-      <h2>۶. قدرت خریدار و فروشنده حقیقی در آخرین جلسه کامل روزانه</h2>
+    <section class="card" id="stockPowerPanel">
+      <h2>۷. قدرت خریدار و فروشنده حقیقی</h2>
       <div id="moneyDate" class="muted"></div>
       <div id="moneyStatus" class="status">در انتظار دریافت داده‌ها</div>
       <div id="moneyMetrics" class="grid"></div>
     </section>
 
-    <section class="card">
-      <h2>۷. حجم معاملات و حجم غیرعادی</h2>
+    <section class="card" id="stockVolumePanel">
+      <h2>۸. حجم معاملات و حجم غیرعادی</h2>
       <div id="volumeMetrics" class="grid"></div>
       <canvas id="volumeChart" aria-label="نمودار حجم معاملات"></canvas>
       <p class="muted">میانگین حجم مرجع از جلسات قبل محاسبه می‌شود و حجم همان روز در میانگین خودش وارد نمی‌شود.</p>
     </section>
 
-    <section class="card">
-      <h2>۸. نمودار روزانه قیمت</h2>
+    <section class="card" id="stockChartPanel">
+      <h2>۹. نمودار روزانه قیمت</h2>
       <canvas id="priceChart" aria-label="نمودار روزانه قیمت"></canvas>
       <p class="muted">خط سفید: قیمت پایانی | خط آبی: میانگین ۲۰ روزه | خط زرد: میانگین ۵۰ روزه | نقاط و خط‌چین: اجزای الگو و خط گردن</p>
     </section>
 
-    <section class="card">
-      <h2>۹. شاخص‌های تکنیکال</h2>
+    <section class="card" id="stockTechnicalPanel">
+      <h2>۱۰. شاخص‌های تکنیکال</h2>
       <div id="technicalMetrics" class="grid"></div>
       <div id="technicalSummary" class="status"></div>
     </section>
 
-    <section class="card">
-      <h2>۱۰. بررسی الگوهای کلاسیک نمودار</h2>
+    <section class="card" id="stockPatternsPanel">
+      <h2>۱۱. الگوهای کلاسیک نمودار</h2>
       <p class="muted">نقاط چرخش پس از دو جلسه تأیید می‌شوند و شکست پیش از زمان قابل‌شناسایی‌شدن ساختار، سیگنال تازه محسوب نمی‌شود. بسته به نوع الگو، خط محرک می‌تواند خط گردن یا مرز کانال/کنج/مثلث باشد؛ جهت شکست، تاریخ، قیمت پایانی و نسبت حجم نمایش داده می‌شود. آستانه حجم ۱٫۳ برابر در این نسخه آزمایشی است و هنوز با داده‌های بورس تهران کالیبره نشده است.</p>
       <div id="patternStatus" class="status">در انتظار تحلیل</div>
       <div id="patternResults"></div>
     </section>
 
-    <section class="card">
-      <h2>۱۱. الگوهای کندل‌استیک</h2>
+    <section class="card" id="stockCandlesPanel">
+      <h2>۱۲. الگوهای کندل‌استیک</h2>
       <p class="muted">الگوها بر اساس OHLC کندل‌های کامل روزانه TSETMC شناسایی می‌شوند. پس از تشکیل الگو، حداکثر سه کندل کامل بعدی برای تأیید، ابطال یا انقضا بررسی می‌شوند؛ الگوی آخرین کندل تا دریافت داده بعدی در انتظار می‌ماند. نام الگو به‌تنهایی سیگنال خرید/فروش نیست.</p>
       <div id="candleStatus" class="status">در انتظار تحلیل کندل‌ها</div>
       <div id="candleResults"></div>
     </section>
 
-    <section class="card">
-      <h2>۱۲. تحلیل ساختار امواج الیوت</h2>
+    <section class="card" id="stockElliottPanel">
+      <h2>۱۳. تحلیل ساختار امواج الیوت</h2>
       <p class="muted">این نسخه یک شمارش الگوریتمی مقدماتی و قاعده‌محور از پیوت‌های روزانه ارائه می‌کند؛ شمارش دستی/قطعی یا پیش‌بینی قیمت نیست. شمارش اصلی و جایگزین، قواعد نقض‌شده و سطح ابطال نمایش داده می‌شوند. اگر داده برای شمارش معتبر کافی نباشد، نتیجه «نامشخص» است.</p>
       <div id="elliottStatus" class="status">در انتظار تحلیل ساختار موجی</div>
       <div id="elliottResults"></div>
     </section>
 
-    <section class="card">
-      <h2>۱۳. تاریخچه قیمت و حجم معاملات</h2>
+    <section class="card" id="stockHistoryPanel">
+      <h2>۱۴. تاریخچه قیمت و حجم معاملات</h2>
       <div id="historySummary" class="muted"></div>
       <div class="tableWrap">
         <table>
@@ -464,15 +601,15 @@
     </section>
   </div>
 
-  <section class="card">
-    <h2>۱۲. دیده‌بان نمادها</h2>
+  <section class="card" id="watchlistPanel">
+    <h2>۱۵. دیده‌بان نمادها</h2>
     <input id="watchInput" placeholder="نماد را وارد کنید">
     <button type="button" onclick="addWatch()">افزودن به دیده‌بان</button>
     <div id="watchList"></div>
   </section>
 
-  <section class="card">
-    <h2>۱۳. محاسبه حجم معامله و ریسک</h2>
+  <section class="card" id="riskPanel">
+    <h2>۱۶. محاسبه حجم معامله و ریسک</h2>
     <label for="capital">سرمایه (ریال)</label>
     <input id="capital" type="number" value="1000000000">
     <label for="risk">درصد ریسک</label>
@@ -485,14 +622,14 @@
     <p id="calcResult">اطلاعات را وارد کنید.</p>
   </section>
 
-  <section class="card">
-    <h2>۱۴. یادداشت معاملات</h2>
+  <section class="card" id="notesPanel">
+    <h2>۱۷. یادداشت معاملات</h2>
     <textarea id="notes" rows="4" style="width:100%;background:#0f1b2b;color:white;padding:10px" placeholder="یادداشت خود را بنویسید"></textarea>
     <button type="button" onclick="saveNotes()">ذخیره یادداشت</button>
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.24 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، افق کندل‌ها و تفسیر قدرت خریدار اصلاح شد</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.25 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
