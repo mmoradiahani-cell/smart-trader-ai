@@ -1,11 +1,11 @@
-            <!doctype html>
+             <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.15</title>
+  <title>Smart Trader AI v6.2.16</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -109,6 +109,31 @@
     .industryRankTable th:nth-child(10) { width: 11%; }
     .industryRankTable th:nth-child(11) { width: 8%; }
     .industryRankTable th:nth-child(12) { width: 6%; }
+    /* Highlight the complete row when an industry passes all eligibility filters. */
+    .industryRankTable tbody tr.industryEligibleRow td {
+      background: rgba(48, 145, 91, .17);
+      border-top: 1px solid rgba(119, 224, 161, .38);
+      border-bottom: 1px solid rgba(119, 224, 161, .38);
+    }
+    .industryRankTable tbody tr.industryEligibleRow td:first-child {
+      box-shadow: inset -3px 0 0 #55d68b;
+    }
+    .industryRankTable tbody tr.industryEligibleRow td:last-child {
+      color: #8df0b1;
+      font-weight: 700;
+    }
+    .industryRankTable tbody tr.industryEligibleRow:hover td {
+      background: rgba(48, 145, 91, .26);
+    }
+    .industryEligibleLegend {
+      display: inline-block;
+      padding: 1px 7px;
+      color: #8df0b1;
+      background: rgba(48, 145, 91, .20);
+      border: 1px solid rgba(119, 224, 161, .45);
+      border-radius: 5px;
+      font-weight: 700;
+    }
     canvas {
       display: block;
       width: 100%;
@@ -200,6 +225,7 @@
     <button id="industryAutoRankBtn" type="button" onclick="rankAllIndustries()">تحلیل و رتبه‌بندی خودکار همه صنایع</button>
     <div id="industryRankStatus" class="status" aria-live="polite">پس از دریافت فهرست صنایع، تحلیل خودکار را اجرا کنید.</div>
     <div id="industryRankMeta" class="muted"></div>
+    <p class="muted"><small><span class="industryEligibleLegend">✓ واجد شرایط</span> ردیف سبز یعنی صنعت تمام شروط غربالگری اولیه را گذرانده و برای بررسی نمادها مجاز است؛ این وضعیت به‌تنهایی توصیه خرید نیست.</small></p>
     <div class="tableWrap industryRankWrap"><table class="industryRankTable"><thead><tr><th>رتبه</th><th>صنعت</th><th>بازده ۲۰ جلسه</th><th>برتری ۲۰ جلسه</th><th>برتری ۶۰ جلسه</th><th>قدرت نسبی</th><th>RSI روزانه</th><th>RSI موقت/پایان‌جلسه</th><th>تغییر امروز</th><th>زمان snapshot</th><th>جلسات مشترک</th><th>امتیاز</th></tr></thead><tbody id="industryRankRows"></tbody></table></div>
     <div id="industryTopPick" class="status"></div>
     <div id="industryStatus" class="status" aria-live="polite">برای دریافت فهرست صنایع، دکمه را بزنید.</div>
@@ -368,7 +394,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.15 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.16 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -2049,6 +2075,7 @@ async function rankAllIndustries() {
     window.industryRankResults = results;
     results.forEach((item, index) => {
       const tr = document.createElement('tr');
+      if (item.eligible) tr.classList.add('industryEligibleRow');
       const intradayTime = item.intradayQuote
         ? `${dateText(item.intradayQuote.date)} ${item.intradayQuote.time}` : 'دریافت/تأیید نشد';
       const values = [
@@ -2058,12 +2085,11 @@ async function rankAllIndustries() {
         item.dailyRsi === null ? '—' : fa(item.dailyRsi, 1),
         item.intradayRsi === null ? '—' : fa(item.intradayRsi, 1),
         item.intradayQuote ? formatPercent(item.intradayChangePercent) : 'نامشخص',
-        intradayTime, fa(item.commonCount, 0), fa(item.score, 0)
+        intradayTime, fa(item.commonCount, 0), `${item.eligible ? '✓ ' : ''}${fa(item.score, 0)}`
       ];
       values.forEach((value, cellIndex) => {
         const td = document.createElement('td');
         td.textContent = value;
-        if (cellIndex === 11) td.className = item.eligible ? 'green' : '';
         tr.appendChild(td);
       });
       const diag = item.intradayDiagnostics || {};
