@@ -1,11 +1,11 @@
-       <!doctype html>
+        <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.1.2</title>
+  <title>Smart Trader AI v6.2.1</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -125,8 +125,8 @@
   <section class="card">
     <h3>وضعیت اتصال</h3>
     <p class="success">اتصال مستقیم به API عمومی TSETMC</p>
-    <p class="warning">تاریخچه شاخص‌ها روزانه است؛ پهنای بازار از آخرین تصویر قابل‌دریافت بازار محاسبه می‌شود. قیمت لحظه‌ای پیوسته و ارسال سفارش فعال نیست.</p>
-    <small>تشخیص پول هوشمند در این نسخه یک مدل غربالگری احتمالی است و باید با آزمون تاریخی ارزیابی شود.</small>
+    <p class="warning">اطلاعات در زمان اجرای تحلیل از API عمومی TSETMC دریافت می‌شود؛ تاریخچه شاخص‌ها و قیمت‌ها روزانه است و تصویر دیده‌بان ممکن است درون‌روزی باشد. پخش پیوسته قیمت و ارسال سفارش فعال نیست.</p>
+    <small>تشخیص پول هوشمند و امتیازهای غربالگری مدل‌های احتمالی و آزمایشی‌اند و باید با آزمون تاریخی ارزیابی شوند؛ تحلیل کامل عددی صورت‌های مالی کدال هنوز در این نسخه پیاده‌سازی نشده است.</small>
   </section>
 
   <section class="card" id="marketPanel">
@@ -173,6 +173,22 @@
     <p class="muted"><small>خط از ۱۰۰ در ابتدای بازه مشترک شروع می‌شود؛ بالاتر از ۱۰۰ یعنی عملکرد صنعت بهتر از شاخص کل بوده است. محاسبه فقط روی تاریخ‌های مشترک انجام می‌شود.</small></p>
   </section>
 
+  <section class="card" id="autoScreenPanel">
+    <h2>۲. تحلیل خودکار کل بازار و غربالگری نمادها</h2>
+    <p class="muted">با یک اجرا: وضعیت بازار، رتبه‌بندی صنایع، دریافت اعضای صنایع برتر، تحلیل تاریخچه قیمت، تکنیکال، الگوهای کلاسیک و جریان حقیقی/حقوقی بررسی می‌شود. خروجی یک غربالگری اولیه است؛ تحلیل کامل صورت‌های مالی کدال هنوز باید جداگانه اعتبارسنجی شود.</p>
+    <button id="autoScreenBtn" type="button" onclick="runFullMarketScan()">اجرای تحلیل هوشمند کل بازار</button>
+    <div id="autoScreenStatus" class="status" aria-live="polite">برای شروع تحلیل خودکار کل بازار، دکمه را بزنید.</div>
+    <div id="autoScreenMeta" class="muted"></div>
+    <div id="autoScreenPick" class="status"></div>
+    <div class="tableWrap">
+      <table>
+        <thead><tr><th>رتبه</th><th>نماد</th><th>صنعت</th><th>تکنیکال</th><th>جریان پول ۵روزه</th><th>قدرت خریدار</th><th>RSI</th><th>الگوی صعودی</th><th>بنیادی/کدال</th><th>تاریخ/زمان فید آنلاین</th><th>آخرین قیمت (ریال)</th><th>امتیاز غربالگری</th></tr></thead>
+        <tbody id="autoScreenRows"></tbody>
+      </table>
+    </div>
+    <p class="muted"><small>امتیاز، احتمال سود نیست. نماد منتخب تا زمان استخراج و مقایسه معتبر صورت‌های مالی، «نامزد بررسی» است و سیگنال قطعی خرید محسوب نمی‌شود. اگر داده بازار، تاریخچه، پول حقیقی یا تاریخ/قیمت آنلاین نماد قابل‌تأیید نباشد، برنامه از انتخاب اجباری خودداری می‌کند.</small></p>
+  </section>
+
   <section class="card">
     <h2>۲. جست‌وجوی نماد</h2>
     <input id="symbol" placeholder="نام یا نماد شرکت، مثلاً فولاد">
@@ -190,8 +206,9 @@
     </section>
 
     <section class="card">
-      <h2>۴. آخرین اطلاعات معاملاتی معتبر</h2>
+      <h2>۴. آخرین اطلاعات آنلاین نماد و تاریخچه روزانه</h2>
       <div id="priceDate" class="muted"></div>
+      <div id="liveQuoteStatus" class="status" aria-live="polite">در انتظار دریافت آخرین داده بازار</div>
       <div id="priceMetrics" class="grid"></div>
     </section>
 
@@ -298,7 +315,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.1.2 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.1 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -979,6 +996,8 @@ function renderMarketIndexData(mainRow, equalRow, mainHistory, equalHistory) {
 }
 
 async function loadMarketOverview() {
+  window.marketAnalysisSnapshot = null;
+  window.latestMarketEquities = [];
   const button = $('marketRefreshBtn');
   button.disabled = true;
   $('marketIndexMetrics').replaceChildren();
@@ -1107,6 +1126,7 @@ async function loadMarketOverview() {
     }
 
     let breadth = null;
+    let investorFlowSummary = null;
     if (equities.length) {
       breadth = calculateMarketBreadth(equities);
       $('marketBreadthMetrics').replaceChildren(
@@ -1151,6 +1171,7 @@ async function loadMarketOverview() {
       try {
         const flowPayload = await api('/ClientType/GetClientTypeAll');
         const flows = calculateMarketInvestorFlow(flowPayload, equities, snapshotDate);
+        investorFlowSummary = flows;
         if (flows.individualValue !== null) {
           $('marketFlowMetrics').replaceChildren(
             metric('خالص خرید حقیقی سهام', toman(flows.individualValue), 'تومان'),
@@ -1200,6 +1221,19 @@ async function loadMarketOverview() {
       warnings.push('خلاصه معاملات کل بازار و جمع معاملات سهام هر دو در دسترس نبودند؛ مقادیر ناموجود نمایش داده شدند.');
     }
 
+    window.latestMarketEquities = equities;
+    window.marketAnalysisSnapshot = {
+      mainDate: indexResult.mainDate,
+      equalDate: indexResult.equalDate,
+      commonCount: indexResult.commonCount,
+      mainIndicators: indexResult.mainIndicators,
+      equalIndicators: indexResult.equalIndicators,
+      breadth,
+      feedSource: marketFeedSource,
+      flow: investorFlowSummary,
+      warnings: [...warnings],
+      receivedAt: new Date().toISOString()
+    };
     $('marketWarnings').textContent = warnings.length
       ? `محدودیت‌ها و هشدارهای داده: ${warnings.join(' | ')}`
       : 'داده شاخص‌ها، پهنای بازار و جریان سرمایه با تاریخ یکسان دریافت شد. این خروجی غربالگری اولیه است و هنوز سیگنال خرید/فروش یا مدل کالیبره‌شده محسوب نمی‌شود.';
@@ -1208,11 +1242,13 @@ async function loadMarketOverview() {
       setStatus('marketStatus', `${current} بخشی از داده‌های تکمیلی با محدودیت دریافت شد؛ هشدارها را بررسی کنید.`, 'warning');
     }
   } catch (error) {
+    window.marketAnalysisSnapshot = null;
     setStatus('marketStatus', `تحلیل بازار کامل نشد: ${error.message}`, 'danger');
     $('marketWarnings').textContent = 'در صورت تکرار خطا، احتمال تغییر یا محدودیت موقت API عمومی TSETMC وجود دارد.';
   } finally {
     button.disabled = false;
   }
+  return window.marketAnalysisSnapshot;
 }
 
 async function api(path, timeoutMs = 18000) {
@@ -1344,8 +1380,10 @@ async function loadIndustryIndices() {
     });
     $('industryMeta').textContent = `شاخص‌های شناسایی‌شده: ${fa(rows.length,0)} | داده شاخص‌ها روزانه/آخرین به‌روزرسانی TSETMC است.${errors.length ? ` دریافت ناقص از: ${errors.join(' و ')}` : ''}`;
     setStatus('industryStatus', 'فهرست شاخص‌های صنعتی دریافت شد. رتبه‌بندی بر اساس تغییر روزانه است و به‌تنهایی معیار انتخاب صنعت نیست.', errors.length ? 'warning' : 'success');
+    return rows;
   } catch (error) {
     setStatus('industryStatus', `دریافت شاخص صنایع ناموفق بود: ${error.message}`, 'danger');
+    return [];
   } finally {
     button.disabled = false;
   }
@@ -1530,6 +1568,7 @@ function industryScorecard(row, history, marketHistory) {
 }
 
 async function rankAllIndustries() {
+  window.industryRankResults = [];
   const button = $('industryAutoRankBtn');
   button.disabled = true;
   $('industryRankRows').replaceChildren();
@@ -1611,8 +1650,10 @@ async function rankAllIndustries() {
       const preview = failures.slice(0, 5).map(item => `${item.name}: ${item.reason}`).join(' | ');
       $('industryRankMeta').textContent += ` | نمونه خطاها: ${preview}`;
     }
+    return { results, eligible, top: top || null, failures };
   } catch (error) {
     setStatus('industryRankStatus', `رتبه‌بندی خودکار کامل نشد: ${error.message}`, 'danger');
+    return null;
   } finally {
     button.disabled = false;
   }
@@ -1712,31 +1753,67 @@ async function searchSymbol() {
   }
 }
 
-async function fetchLiveStockSnapshot(instrumentCode) {
-  const path = '/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&paperTypes%5B0%5D=1&paperTypes%5B1%5D=2&paperTypes%5B2%5D=3&paperTypes%5B3%5D=4&paperTypes%5B4%5D=5&paperTypes%5B5%5D=6&paperTypes%5B6%5D=7&paperTypes%5B7%5D=8&paperTypes%5B8%5D=9&showTraded=false&withBestLimits=false&hEven=0&RefID=0';
-  const payload = await api(path);
-  const rows = responseArray(payload, ['marketwatch']);
-  const row = rows.find((item) => String(item?.insCode ?? item?.inscode ?? '') === String(instrumentCode));
-  if (!row) throw new Error('نماد در تصویر فعلی دیده‌بان بازار پیدا نشد.');
+function normalizeLiveMarketDate(value) {
+  const digits = value == null ? '' : String(value).replace(/\D/g, '');
+  return /^\d{8}$/.test(digits) && digits !== '00000000' ? digits : null;
+}
 
-  const close = firstFinite(row, ['pcl', 'pClosing', 'close']);
-  const last = firstFinite(row, ['pl', 'pDrCotVal', 'lastPrice', 'price']);
-  const low = firstFinite(row, ['pmin', 'priceMin', 'minPrice']);
-  const high = firstFinite(row, ['pmax', 'priceMax', 'maxPrice']);
-  const volume = firstFinite(row, ['qtj', 'qTotTran5J', 'tradeVolume']);
-  const value = firstFinite(row, ['qtc', 'qTotCap', 'tradeValue']);
-  const trades = firstFinite(row, ['ztt', 'zTotTran', 'tradeCount']);
-  const dateRaw = row.dEven ?? row.DEven ?? row.date ?? null;
-  const dateDigits = dateRaw == null ? '' : String(dateRaw).replace(/\D/g, '');
-  // Preserve response-level metadata for diagnosis; hEven and RefID are NOT dates.
-  const responseDateRaw = objectField(payload, ['dEven', 'DEven', 'date', 'marketDate', 'MarketDate']) ?? null;
-  const responseDateDigits = responseDateRaw == null ? '' : String(responseDateRaw).replace(/\D/g, '');
-  const hEven = objectField(payload, ['hEven', 'HEven']) ?? null;
-  const refId = objectField(payload, ['RefID', 'refId']) ?? null;
-  const rowDateField = ['dEven', 'DEven', 'date'].find((key) => Object.prototype.hasOwnProperty.call(row, key)) ?? 'ندارد';
-  const payloadKeys = payload && typeof payload === 'object' && !Array.isArray(payload) ? Object.keys(payload).slice(0, 20) : ['آرایه مستقیم'];
-  if (!(close > 0) && !(last > 0)) throw new Error('قیمت معتبر در فید فعلی دیده‌بان وجود ندارد.');
+function normalizeLiveMarketTime(value) {
+  if (value === null || value === undefined || value === '') return null;
+  let digits = String(value).replace(/\D/g, '');
+  if (!digits || /^0+$/.test(digits)) return null;
+  if (digits.length > 6) digits = digits.slice(-6);
+  digits = digits.padStart(6, '0');
+  const hours = Number(digits.slice(0, 2));
+  const minutes = Number(digits.slice(2, 4));
+  const seconds = Number(digits.slice(4, 6));
+  if (hours > 23 || minutes > 59 || seconds > 59) return null;
+  return `${digits.slice(0, 2)}:${digits.slice(2, 4)}:${digits.slice(4, 6)}`;
+}
+
+function firstFiniteAcross(sources, keys) {
+  for (const source of sources) {
+    const value = firstFinite(source, keys);
+    if (value !== null) return value;
+  }
+  return null;
+}
+
+function firstPositiveAcross(sources, keys) {
+  for (const source of sources) {
+    const value = firstFinite(source, keys);
+    if (value !== null && value > 0) return value;
+  }
+  return null;
+}
+
+function normalizeLiveStockSnapshot(instrumentCode, marketRow, quote) {
+  const targetCode = String(instrumentCode);
+  const rowCode = String(marketRow?.insCode ?? marketRow?.inscode ?? '');
+  const quoteCode = String(quote?.insCode ?? quote?.inscode ?? '');
+  if (rowCode && rowCode !== targetCode) return null;
+  if (quoteCode && quoteCode !== targetCode) quote = null;
+
+  const sources = [quote, marketRow].filter(Boolean);
+  if (!sources.length) return null;
+
+  // TSETMC's current single-instrument quote uses pClosing/pDrCotVal;
+  // the market-watch schema also exposes pcl/pdv and dEven/hEven.
+  const close = firstPositiveAcross(sources, ['pClosing', 'pcl', 'close']);
+  const last = firstPositiveAcross(sources, ['pDrCotVal', 'pdv', 'pl', 'lastPrice', 'last']);
+  const low = firstPositiveAcross(sources, ['pmn', 'pmin', 'priceMin', 'minPrice']);
+  const high = firstPositiveAcross(sources, ['pmx', 'pmax', 'priceMax', 'maxPrice']);
+  const volume = firstFiniteAcross(sources, ['qTotTran5J', 'qtj', 'tvol', 'tradeVolume']);
+  const value = firstFiniteAcross(sources, ['qTotCap', 'qtc', 'tval', 'tradeValue']);
+  const trades = firstFiniteAcross(sources, ['zTotTran', 'ztt', 'tno', 'tradeCount']);
+  const yesterday = firstPositiveAcross(sources, ['py', 'priceYesterday', 'yesterdayPrice']);
+  const marketDate = sources.map((item) => normalizeLiveMarketDate(item?.dEven ?? item?.DEven ?? item?.date)).find(Boolean) || null;
+  const marketTime = sources.map((item) => normalizeLiveMarketTime(item?.hEven ?? item?.HEven ?? item?.time)).find(Boolean) || null;
+  const state = quote?.instrumentState || marketRow?.instrumentState || {};
+
+  if (!(close > 0) && !(last > 0)) return null;
   return {
+    instrumentCode: targetCode,
     close: close > 0 ? close : null,
     last: last > 0 ? last : null,
     low: low > 0 ? low : null,
@@ -1744,22 +1821,76 @@ async function fetchLiveStockSnapshot(instrumentCode) {
     volume: volume ?? null,
     value: value ?? null,
     trades: trades ?? null,
-    marketDate: /^\d{8}$/.test(dateDigits) && dateDigits !== '00000000' ? dateDigits
-      : (/^\d{8}$/.test(responseDateDigits) && responseDateDigits !== '00000000' ? responseDateDigits : null),
-    dateSource: /^\d{8}$/.test(dateDigits) && dateDigits !== '00000000' ? `ردیف.${rowDateField}`
-      : (/^\d{8}$/.test(responseDateDigits) && responseDateDigits !== '00000000' ? 'سطح پاسخ' : 'نامشخص'),
-    diagnostic: { hEven, refId, rowDateField, rowDateRaw: dateRaw, responseDateRaw, payloadKeys },
-    receivedAt: new Date()
+    yesterday: yesterday > 0 ? yesterday : null,
+    changePct: last > 0 && yesterday > 0 ? (last / yesterday - 1) * 100 : null,
+    marketDate,
+    marketTime,
+    instrumentStatus: String(state.cEtavalTitle || state.cEtaval || '' ).trim() || 'در پاسخ مشخص نیست',
+    receivedAt: new Date(),
+    marketWatchAvailable: Boolean(marketRow),
+    quoteEndpointAvailable: Boolean(quote)
+  };
+}
+
+async function fetchLiveMarketWatchIndex() {
+  const path = '/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&paperTypes%5B0%5D=1&paperTypes%5B1%5D=2&paperTypes%5B2%5D=3&paperTypes%5B3%5D=4&paperTypes%5B4%5D=5&paperTypes%5B5%5D=6&paperTypes%5B6%5D=7&paperTypes%5B7%5D=8&paperTypes%5B8%5D=9&showTraded=false&withBestLimits=false&hEven=0&RefID=0';
+  const payload = await api(path, 25000);
+  const rows = responseArray(payload, ['marketwatch']);
+  if (rows.length < 50) throw new Error(`تعداد ردیف‌های فید بازار کافی نیست (${rows.length}).`);
+  const index = new Map();
+  rows.forEach((row) => {
+    const code = String(row?.insCode ?? row?.inscode ?? '');
+    if (!/^\d{8,20}$/.test(code)) return;
+    const previous = index.get(code);
+    const stamp = `${normalizeLiveMarketDate(row.dEven ?? row.DEven) || '00000000'}${String(row.hEven ?? row.HEven ?? 0).padStart(6, '0')}`;
+    const previousStamp = previous
+      ? `${normalizeLiveMarketDate(previous.dEven ?? previous.DEven) || '00000000'}${String(previous.hEven ?? previous.HEven ?? 0).padStart(6, '0')}`
+      : '';
+    if (!previous || stamp >= previousStamp) index.set(code, row);
+  });
+  if (index.size < 50) throw new Error(`کدهای معتبر فید بازار کافی نیست (${index.size}).`);
+  return index;
+}
+
+async function fetchLiveStockSnapshot(instrumentCode, marketIndex = null) {
+  const code = String(instrumentCode);
+  let marketIndexPromise;
+  if (marketIndex instanceof Map) {
+    marketIndexPromise = Promise.resolve(marketIndex);
+  } else {
+    marketIndexPromise = fetchLiveMarketWatchIndex();
+  }
+
+  const [watchResult, quoteResult] = await Promise.allSettled([
+    marketIndexPromise,
+    api(`/ClosingPrice/GetClosingPriceInfo/${encodeURIComponent(code)}`, 15000)
+  ]);
+  const index = watchResult.status === 'fulfilled' ? watchResult.value : null;
+  const marketRow = index instanceof Map ? (index.get(code) || null) : null;
+  const quotePayload = quoteResult.status === 'fulfilled' ? quoteResult.value : null;
+  const quote = quotePayload?.closingPriceInfo || null;
+  const live = normalizeLiveStockSnapshot(code, marketRow, quote);
+  if (!live) {
+    const reasons = [];
+    if (watchResult.status === 'rejected') reasons.push(`دیده‌بان: ${watchResult.reason?.message || 'ناموفق'}`);
+    if (quoteResult.status === 'rejected') reasons.push(`قیمت تکی: ${quoteResult.reason?.message || 'ناموفق'}`);
+    throw new Error(`مظنه معتبر نماد از TSETMC دریافت نشد.${reasons.length ? ` ${reasons.join(' | ')}` : ''}`);
+  }
+  return {
+    ...live,
+    watchError: watchResult.status === 'rejected' ? watchResult.reason?.message || 'خطای نامشخص' : '',
+    quoteError: quoteResult.status === 'rejected' ? quoteResult.reason?.message || 'خطای نامشخص' : ''
   };
 }
 
 function clearStockPanels() {
   const ids = [
     'infoMetrics', 'priceMetrics', 'smartMetrics', 'flowRows', 'moneyMetrics',
-    'volumeMetrics', 'technicalMetrics', 'historyRows', 'patternResults'
+    'volumeMetrics', 'technicalMetrics', 'historyRows', 'patternResults', 'liveQuoteStatus'
   ];
   ids.forEach((id) => $(id).replaceChildren());
   $('smartExplanation').textContent = '';
+  setStatus('liveQuoteStatus', 'در حال دریافت آخرین مظنه و زمان رویداد از TSETMC...', 'warning');
   setStatus('smartSignal', 'در حال دریافت اطلاعات...');
   setStatus('moneyStatus', 'در حال دریافت اطلاعات...');
   setStatus('technicalSummary', 'در حال محاسبه...');
@@ -1949,6 +2080,9 @@ async function loadStock(item) {
       metric('بیشترین قیمت سال', fa(info.maxYear, 0), 'ریال')
     );
 
+    const livePromise = fetchLiveStockSnapshot(instrumentCode)
+      .then((data) => ({ data, error: null }))
+      .catch((error) => ({ data: null, error }));
     const historyResponse = await api(`/ClosingPrice/GetClosingPriceDailyList/${instrumentCode}/365`);
     const rawPrices = Array.isArray(historyResponse.closingPriceDaily) ? historyResponse.closingPriceDaily : [];
     const prices = rawPrices
@@ -1963,41 +2097,67 @@ async function loadStock(item) {
     currentHistory = prices;
 
     const latest = prices[prices.length - 1];
-    $('priceDate').textContent = `آخرین روز معاملاتی دارای حجم: ${dateText(latest.dEven)}`;
-    $('entry').value = String(number(latest.pClosing));
-    $('calcResult').textContent = `قیمت ورود برای محاسبه از قیمت پایانی ${fa(latest.pClosing, 0)} ریال در تاریخ ${dateText(latest.dEven)} پر شد؛ حد ضرر را تعیین کنید. این مقدار صرفاً پیش‌فرض ماشین‌حساب است، نه پیشنهاد خرید.`;
-    $('priceMetrics').append(
-      metric('قیمت پایانی آخرین رکورد روزانه', fa(latest.pClosing, 0), 'ریال'),
-      metric('آخرین قیمت ثبت‌شده در تاریخچه', fa(latest.pDrCotVal, 0), 'ریال'),
-      metric('کمترین روز (تاریخچه)', fa(latest.priceMin, 0), 'ریال'),
-      metric('بیشترین روز (تاریخچه)', fa(latest.priceMax, 0), 'ریال'),
-      metric('حجم روزانه (تاریخچه)', fa(latest.qTotTran5J, 0), 'سهم'),
-      metric('ارزش روزانه (تاریخچه)', toman(latest.qTotCap), 'تومان')
-    );
+    const liveOutcome = await livePromise;
+    const live = liveOutcome.data;
+    const receivedAt = live?.receivedAt instanceof Date ? live.receivedAt : null;
+    const received = receivedAt
+      ? receivedAt.toLocaleTimeString('fa-IR', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      : 'نامشخص';
+    const liveDateLabel = live?.marketDate ? dateText(live.marketDate) : 'تاریخ رویداد در پاسخ مشخص نیست';
+    const liveTimeLabel = live?.marketTime || 'زمان رویداد در پاسخ مشخص نیست';
+    const liveNotOlderThanHistory = Boolean(live?.marketDate && Number(live.marketDate) >= Number(latest.dEven));
+    const livePrice = live?.last > 0 ? live.last : (live?.close > 0 ? live.close : null);
+    const liveUsableForEntry = Boolean(live && liveNotOlderThanHistory && livePrice > 0);
 
-    // Live snapshot is displayed separately; it never enters daily-history indicators.
-    try {
-      const live = await fetchLiveStockSnapshot(instrumentCode);
-      const received = live.receivedAt.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      const marketDateLabel = live.marketDate ? `${dateText(live.marketDate)} (${live.dateSource})` : 'تاریخ روز در پاسخ مشخص نیست';
-      const meta = live.diagnostic;
-      const diagnosticLabel = ` | تشخیص فنی: hEven=${meta.hEven ?? 'ندارد'}؛ RefID=${meta.refId ?? 'ندارد'}؛ فیلد تاریخ ردیف=${meta.rowDateField}؛ تاریخ سطح پاسخ=${meta.responseDateRaw ?? 'ندارد'}`;
-      $('priceDate').textContent = `آخرین رکورد تاریخچه: ${dateText(latest.dEven)} | تصویر فعلی دیده‌بان: ${marketDateLabel} | دریافت در ${received}${diagnosticLabel}`;
+    $('priceMetrics').replaceChildren();
+    if (live) {
+      $('priceDate').textContent = `آخرین رویداد قیمتی TSETMC: ${liveDateLabel} ساعت ${liveTimeLabel} | دریافت در: ${received} به وقت تهران | تاریخچه روزانه برای تحلیل تکنیکال تا: ${dateText(latest.dEven)}`;
       $('priceMetrics').append(
-        metric('قیمت پایانی فعلی دیده‌بان', live.close === null ? 'ناموجود' : fa(live.close, 0), 'ریال'),
-        metric('آخرین معامله در دیده‌بان', live.last === null ? 'ناموجود' : fa(live.last, 0), 'ریال'),
-        metric('کمترین فعلی', live.low === null ? 'ناموجود' : fa(live.low, 0), 'ریال'),
-        metric('بیشترین فعلی', live.high === null ? 'ناموجود' : fa(live.high, 0), 'ریال'),
-        metric('حجم فعلی روز', live.volume === null ? 'ناموجود' : fa(live.volume, 0), 'سهم'),
-        metric('ارزش فعلی روز', live.value === null ? 'ناموجود' : toman(live.value), 'تومان')
+        metric('آخرین معامله آنلاین', live.last === null ? 'ناموجود' : fa(live.last, 0), 'ریال'),
+        metric('قیمت پایانی آنلاین', live.close === null ? 'ناموجود' : fa(live.close, 0), 'ریال'),
+        metric('تغییر آخرین معامله نسبت به دیروز', live.changePct === null ? 'نامشخص' : `${fa(live.changePct, 2)}٪`),
+        metric('کمترین قیمت ثبت‌شده در فید', live.low === null ? 'ناموجود' : fa(live.low, 0), 'ریال'),
+        metric('بیشترین قیمت ثبت‌شده در فید', live.high === null ? 'ناموجود' : fa(live.high, 0), 'ریال'),
+        metric('حجم معاملات فید', live.volume === null ? 'ناموجود' : fa(live.volume, 0), 'سهم'),
+        metric('ارزش معاملات فید', live.value === null ? 'ناموجود' : toman(live.value), 'تومان'),
+        metric('تعداد معاملات فید', live.trades === null ? 'ناموجود' : fa(live.trades, 0)),
+        metric('وضعیت نماد در TSETMC', live.instrumentStatus)
       );
-      if (!live.marketDate) {
-        setStatus('moneyStatus', `تصویر فعلی دیده‌بان در ساعت ${received} دریافت شد، اما تاریخ روز در پاسخ API مشخص نبود. تاریخچه تحلیل همچنان تا ${dateText(latest.dEven)} است.`, 'warning');
+      if (liveUsableForEntry) {
+        $('entry').value = String(livePrice);
+        $('calcResult').textContent = `قیمت پیش‌فرض ماشین‌حساب از آخرین داده آنلاین TSETMC برابر ${fa(livePrice, 0)} ریال است؛ رویداد بازار ${liveDateLabel} ساعت ${liveTimeLabel}. این عدد صرفاً مبنای محاسبه است، نه پیشنهاد خرید.`;
+        setStatus('liveQuoteStatus', 'تاریخ رویداد فید معتبر است و از تاریخ آخرین رکورد روزانه عقب‌تر نیست؛ قیمت آنلاین مبنای گزارش و پیش‌فرض ماشین‌حساب شد.', 'success');
+      } else if (!live.marketDate) {
+        $('entry').value = '';
+        $('calcResult').textContent = 'قیمت ورود خودکار تنظیم نشد؛ فید قیمت دریافت شده اما تاریخ رویداد از پاسخ TSETMC قابل تأیید نیست.';
+        setStatus('liveQuoteStatus', 'قیمت فید دریافت شد، اما تاریخ رویداد تأیید نشد؛ برنامه آن را به امروز نسبت نمی‌دهد و از آن برای قیمت ورود استفاده نمی‌کند.', 'warning');
+      } else {
+        $('entry').value = '';
+        $('calcResult').textContent = `قیمت ورود خودکار تنظیم نشد؛ تاریخ فید (${dateText(live.marketDate)}) از آخرین تاریخچه روزانه (${dateText(latest.dEven)}) عقب‌تر است.`;
+        setStatus('liveQuoteStatus', 'فید قیمت از تاریخ آخرین رکورد روزانه عقب‌تر است؛ داده دریافت‌شده تازه تلقی نمی‌شود و مبنای قیمت ورود قرار نمی‌گیرد.', 'warning');
       }
-    } catch (liveError) {
-      $('priceDate').textContent = `آخرین رکورد تاریخچه: ${dateText(latest.dEven)} | دریافت تصویر فعلی بازار ناموفق بود.`;
-      setStatus('moneyStatus', `داده زنده نماد دریافت نشد: ${liveError.message} | اطلاعات تاریخچه تا ${dateText(latest.dEven)} است و به‌عنوان داده امروز تلقی نمی‌شود.`, 'warning');
+      if (live.watchError || live.quoteError) {
+        const warning = [live.watchError, live.quoteError].filter(Boolean).join(' | ');
+        $('liveQuoteStatus').textContent += ` یکی از مسیرهای تکمیلی دریافت خطا داشت: ${warning}`;
+      }
+    } else {
+      $('priceDate').textContent = `داده آنلاین معتبر دریافت نشد | آخرین رکورد تاریخچه روزانه: ${dateText(latest.dEven)} | دریافت پاسخ در: ${received}`;
+      $('entry').value = '';
+      $('calcResult').textContent = 'قیمت ورود خودکار تنظیم نشد؛ برای جلوگیری از استفاده اشتباه از قیمت روز کاری قبل، ابتدا باید فید آنلاین نماد با تاریخ رویداد معتبر دریافت شود.';
+      setStatus('liveQuoteStatus', `دریافت داده آنلاین ناموفق بود: ${liveOutcome.error?.message || 'خطای نامشخص'}. تاریخچه روزانه فقط برای تحلیل روند نگه داشته شد.`, 'danger');
     }
+
+    // Completed daily candles remain the source for RSI, MACD, chart patterns,
+    // volume history and historical investor-flow analysis.
+    $('priceMetrics').append(
+      metric('تاریخ آخرین کندل روزانه', dateText(latest.dEven)),
+      metric('قیمت پایانی آخرین کندل روزانه', fa(latest.pClosing, 0), 'ریال'),
+      metric('آخرین قیمت در رکورد روزانه', fa(latest.pDrCotVal, 0), 'ریال'),
+      metric('کمترین روزانه', fa(latest.priceMin, 0), 'ریال'),
+      metric('بیشترین روزانه', fa(latest.priceMax, 0), 'ریال'),
+      metric('حجم روزانه', fa(latest.qTotTran5J, 0), 'سهم'),
+      metric('ارزش روزانه', toman(latest.qTotCap), 'تومان')
+    );
 
     $('historySummary').textContent = `رکورد خام دریافتی: ${fa(rawPrices.length, 0)} | روزهای دارای معامله: ${fa(prices.length, 0)} | از ${dateText(prices[0].dEven)} تا ${dateText(latest.dEven)}`;
     renderHistory(prices);
@@ -2010,6 +2170,7 @@ async function loadStock(item) {
     const indicators = calculateIndicators(prices);
     currentIndicators = indicators;
     showTechnical(indicators);
+    $('technicalSummary').textContent = `مبنای RSI، MACD و میانگین‌ها: کندل‌های روزانه تا ${dateText(latest.dEven)}؛ قیمت آنلاین در بخش بالا جداگانه گزارش شده و به‌عنوان کندل کامل وارد محاسبات نشده است. ${$('technicalSummary').textContent}`;
     currentPatterns = detectPatterns(prices);
     drawPriceChart(prices, indicators, currentPatterns);
     drawVolumeChart(prices);
@@ -3189,6 +3350,400 @@ $('symbol').addEventListener('keydown', (event) => {
   if (event.key === 'Enter') searchSymbol();
 });
 window.addEventListener('resize', redrawCharts);
+
+
+function autoDateGapDays(dateA, dateB) {
+  const a = String(dateA || '');
+  const b = String(dateB || '');
+  if (!/^\d{8}$/.test(a) || !/^\d{8}$/.test(b)) return Infinity;
+  const toUtc = value => Date.UTC(Number(value.slice(0, 4)), Number(value.slice(4, 6)) - 1, Number(value.slice(6, 8)));
+  return Math.abs(toUtc(a) - toUtc(b)) / 86400000;
+}
+
+function normalizeIndexMembers(payload, industry) {
+  const raw = responseArray(payload, ['indexCompany']);
+  const rows = [];
+  const seen = new Set();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const instrument = item.instrument && typeof item.instrument === 'object' ? item.instrument : item;
+    const code = String(item.insCode ?? item.inscode ?? instrument.insCode ?? '');
+    const symbol = String(instrument.lVal18AFC ?? item.lVal18AFC ?? '').trim();
+    const name = String(instrument.lVal30 ?? item.lVal30 ?? symbol).trim();
+    const isin = String(instrument.instrumentID ?? instrument.cIsin ?? item.instrumentID ?? item.cIsin ?? '').trim().toUpperCase();
+    if (!/^\d{8,20}$/.test(code) || seen.has(code) || !symbol) continue;
+    // If the API provides an ISIN, accept only ordinary share prefixes and the common-share suffix.
+    if (isin && (!['IRO1', 'IRO3', 'IRO5', 'IRO7'].some(prefix => isin.startsWith(prefix)) || !isin.endsWith('0001'))) continue;
+    seen.add(code);
+    rows.push({
+      code,
+      symbol,
+      name,
+      isin,
+      industryCode: industry.code,
+      industryName: industry.name,
+      market: industry.market,
+      currentClose: firstFinite(item, ['pClosing', 'pcl']) ?? firstFinite(instrument, ['pClosing', 'pcl']),
+      currentLast: firstFinite(item, ['pDrCotVal', 'pl', 'last']) ?? firstFinite(instrument, ['pDrCotVal', 'pl', 'last']),
+      currentVolume: firstFinite(item, ['qTotTran5J', 'qtj']) ?? firstFinite(instrument, ['qTotTran5J', 'qtj']),
+      currentValue: firstFinite(item, ['qTotCap', 'qtc']) ?? firstFinite(instrument, ['qTotCap', 'qtc']),
+      currentTrades: firstFinite(item, ['zTotTran', 'ztt']) ?? firstFinite(instrument, ['zTotTran', 'ztt'])
+    });
+  }
+  return { rows, rawCount: raw.length };
+}
+
+function screenPriceHistory(prices, member, marketDate) {
+  if (!Array.isArray(prices) || prices.length < 201) {
+    return { ok: false, reason: `تاریخچه معتبر کمتر از ۲۰۱ جلسه (${prices?.length || 0})` };
+  }
+  const latest = prices[prices.length - 1];
+  if (autoDateGapDays(String(latest.dEven), marketDate) > 4) {
+    return { ok: false, reason: `تاریخ آخرین رکورد ${latest.dEven} با تاریخ مرجع بازار ${marketDate} بیش از ۴ روز فاصله دارد` };
+  }
+  const indicators = calculateIndicators(prices);
+  if ([indicators.ma20, indicators.ma50, indicators.ma200, indicators.rsi, indicators.macd, indicators.signal]
+      .some(value => value === null || !Number.isFinite(value))) {
+    return { ok: false, reason: 'شاخص‌های تکنیکال ناقص هستند' };
+  }
+  const close = number(latest.pClosing);
+  const ret20 = prices.length > 20 ? (close / number(prices[prices.length - 21].pClosing) - 1) * 100 : null;
+  const ret60 = prices.length > 60 ? (close / number(prices[prices.length - 61].pClosing) - 1) * 100 : null;
+  const priorVolumes = prices.slice(-21, -1).map(row => number(row.qTotTran5J)).filter(value => value > 0);
+  const avgVolume20 = priorVolumes.length ? average(priorVolumes) : 0;
+  const volumeRatio20 = avgVolume20 > 0 ? number(latest.qTotTran5J) / avgVolume20 : null;
+  const values20 = prices.slice(-20).map(row => number(row.qTotCap)).filter(value => value > 0);
+  const avgValue20 = values20.length === 20 ? average(values20) : values20.length ? average(values20) : 0;
+  const patterns = detectPatterns(prices.slice(-180));
+  const bullishPatterns = patterns.filter(pattern => pattern.direction === 'bullish' && !pattern.failedBreak)
+    .sort((a, b) => (Number(Boolean(b.breakDate)) - Number(Boolean(a.breakDate))) || b.score - a.score);
+  const inverseHeadShoulders = bullishPatterns.find(pattern => normalizeFaText(pattern.name).includes('سر و شانه معکوس'));
+  const strongestPattern = inverseHeadShoulders || bullishPatterns[0] || null;
+  const bearishRecent = patterns.some(pattern => pattern.direction === 'bearish' && !pattern.failedBreak &&
+    pattern.pivots?.length && pattern.pivots[pattern.pivots.length - 1].index >= prices.length - 25);
+  const trendFlags = [
+    close > indicators.ma20,
+    indicators.ma20 > indicators.ma50,
+    close > indicators.ma50,
+    close > indicators.ma200,
+    indicators.macd > indicators.signal
+  ];
+  const trendScore = trendFlags.filter(Boolean).length / trendFlags.length * 30;
+  let rsiScore = 0;
+  if (indicators.rsi >= 48 && indicators.rsi <= 67) rsiScore = 12;
+  else if (indicators.rsi >= 40 && indicators.rsi < 48) rsiScore = 8;
+  else if (indicators.rsi > 67 && indicators.rsi <= 73) rsiScore = 8;
+  else if (indicators.rsi > 73 && indicators.rsi <= 78) rsiScore = 3;
+  else if (indicators.rsi >= 30 && indicators.rsi < 40) rsiScore = 3;
+  const momentumScore = clamp(7 + (ret20 ?? 0) * 0.8, 0, 14) + clamp(7 + (ret60 ?? 0) * 0.35, 0, 14);
+  const volumeScore = volumeRatio20 === null ? 0 : clamp(6 + Math.log(Math.max(0.05, volumeRatio20)) * 5, 0, 12);
+  const patternScore = strongestPattern
+    ? (strongestPattern.breakDate && strongestPattern.volumeConfirmed ? 14 : strongestPattern.breakDate ? 10 : 5)
+    : 0;
+  const bearishPenalty = bearishRecent ? 5 : 0;
+  const baseScore = clamp(trendScore + rsiScore + momentumScore + volumeScore + patternScore - bearishPenalty, 0, 90);
+  const riskFlags = [];
+  if (indicators.rsi > 78) riskFlags.push('RSI بالا/اشباع خرید');
+  if (volumeRatio20 !== null && volumeRatio20 > 4) riskFlags.push('جهش غیرعادی حجم؛ نیازمند کنترل');
+  if (bearishRecent) riskFlags.push('الگوی نزولی نزدیک به قیمت فعلی');
+  if (ret20 < 0) riskFlags.push('بازده منفی ۲۰ جلسه');
+  const eligible = close > indicators.ma50 && close > indicators.ma200 && indicators.ma20 > indicators.ma50 &&
+    ret20 > 0 && ret60 > 0 && indicators.rsi >= 38 && indicators.rsi <= 78 && avgValue20 > 0 && !bearishRecent;
+  return {
+    ok: true,
+    ...member,
+    prices,
+    latestDate: String(latest.dEven),
+    close,
+    ret20,
+    ret60,
+    rsi: indicators.rsi,
+    ma20: indicators.ma20,
+    ma50: indicators.ma50,
+    ma200: indicators.ma200,
+    volumeRatio20,
+    avgValue20,
+    techScore: baseScore,
+    eligible,
+    riskFlags,
+    strongestPattern: strongestPattern ? {
+      name: strongestPattern.name,
+      score: strongestPattern.score,
+      breakDate: strongestPattern.breakDate,
+      volumeConfirmed: strongestPattern.volumeConfirmed,
+      direction: strongestPattern.direction
+    } : null,
+    inverseHeadShoulders: Boolean(inverseHeadShoulders)
+  };
+}
+
+async function fetchAndScreenMember(member, marketDate) {
+  const payload = await api(`/ClosingPrice/GetClosingPriceDailyList/${member.code}/365`);
+  const raw = responseArray(payload, ['closingPriceDaily']);
+  const prices = raw
+    .filter(row => String(row.insCode ?? '') === member.code &&
+      number(row.qTotTran5J) > 0 && number(row.zTotTran) > 0 &&
+      number(row.pClosing) > 0 && number(row.qTotCap) > 0 && /^\d{8}$/.test(String(row.dEven || '')))
+    .sort((a, b) => number(a.dEven) - number(b.dEven));
+  return screenPriceHistory(prices, member, marketDate);
+}
+
+async function enrichWithMoneyFlow(candidate) {
+  const clientMap = await getClientHistory(candidate.code, candidate.prices);
+  const stats3 = exactWindowStats(candidate.prices, clientMap, 3);
+  const stats5 = exactWindowStats(candidate.prices, clientMap, 5);
+  const stats10 = exactWindowStats(candidate.prices, clientMap, 10);
+  if (!stats3.ready || !stats5.ready || !stats10.ready) {
+    return { ...candidate, smartReady: false, smartReason: !stats10.ready ? stats10.reason : (!stats5.ready ? stats5.reason : stats3.reason) };
+  }
+  const latestClient = clientMap.get(String(candidate.prices[candidate.prices.length - 1].dEven));
+  const buyAvg = latestClient && number(latestClient.buy_I_Count) > 0
+    ? number(latestClient.buy_I_Volume) / number(latestClient.buy_I_Count) : 0;
+  const sellAvg = latestClient && number(latestClient.sell_I_Count) > 0
+    ? number(latestClient.sell_I_Volume) / number(latestClient.sell_I_Count) : 0;
+  const buyerPower = sellAvg > 0 ? buyAvg / sellAvg : null;
+  const persistence = stats10.positiveDays / stats10.count * 100;
+  const smartScore = clamp(
+    clamp(50 + stats5.flowPct * 4, 0, 100) * 0.45 +
+    persistence * 0.35 +
+    (buyerPower === null ? 0 : clamp(50 + Math.log(Math.max(0.05, buyerPower)) * 25, 0, 100)) * 0.20,
+    0, 100
+  );
+  const smartEligible = stats3.flowPct > 0 && stats5.flowPct > 0 && persistence >= 50 && buyerPower !== null && buyerPower >= 1;
+  return {
+    ...candidate,
+    smartReady: true,
+    flow3: stats3.flowPct,
+    flow5: stats5.flowPct,
+    flow10: stats10.flowPct,
+    persistence,
+    buyerPower,
+    smartScore,
+    smartEligible,
+    smartReason: smartEligible ? 'ورود پول حقیقی در ۳ و ۵ جلسه و قدرت خریدار مناسب' : 'شرط جریان پول/قدرت خریدار کامل نیست'
+  };
+}
+
+function extractCodalMeta(payload) {
+  let raw = responseArray(payload, ['preparedData']);
+  if (!raw.length && payload?.preparedData && typeof payload.preparedData === 'object') raw = [payload.preparedData];
+  const rows = raw.filter(item => item && typeof item === 'object').map(item => {
+    const title = String(objectField(item, ['letterTitle', 'tseTitle', 'title', 'letterName', 'reportTitle']) || 'عنوان گزارش نامشخص');
+    const date = String(objectField(item, ['sentDateTime', 'publishDateTime', 'letterDateTime', 'letterDate', 'date', 'dEven']) || '');
+    return { title, date, raw: item };
+  });
+  rows.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  return { count: rows.length, latest: rows[0] || null };
+}
+
+async function fetchFundamentalAvailability(candidate, liveMarketIndex = null) {
+  const outcomes = await Promise.allSettled([
+    api(`/Instrument/GetInstrumentInfo/${candidate.code}`),
+    api(`/Codal/GetPreparedDataByInsCode/10/${candidate.code}`),
+    api(`/ClosingPrice/GetClosingPriceInfo/${candidate.code}`, 15000)
+  ]);
+  const info = outcomes[0].status === 'fulfilled' ? outcomes[0].value?.instrumentInfo : null;
+  const codal = outcomes[1].status === 'fulfilled' ? extractCodalMeta(outcomes[1].value) : { count: 0, latest: null };
+  const quote = outcomes[2].status === 'fulfilled' ? outcomes[2].value?.closingPriceInfo : null;
+  const liveRow = liveMarketIndex instanceof Map ? liveMarketIndex.get(String(candidate.code)) || null : null;
+  const liveQuote = normalizeLiveStockSnapshot(candidate.code, liveRow, quote);
+  const livePrice = liveQuote?.last > 0 ? liveQuote.last : (liveQuote?.close > 0 ? liveQuote.close : null);
+  const liveReady = Boolean(liveQuote && liveQuote.marketDate && Number(liveQuote.marketDate) >= Number(candidate.latestDate) && livePrice > 0);
+  // Final automatic selection must still satisfy the long-trend filter using the live price,
+  // not only the previous completed daily candle.
+  const liveTrendConfirmed = Boolean(liveReady && livePrice > number(candidate.ma50) && livePrice > number(candidate.ma200));
+  const eps = info?.eps || {};
+  const epsValue = firstFinite(eps, ['epsValue', 'EPS', 'eps']);
+  const estimatedEPS = firstFinite(eps, ['estimatedEPS', 'estimatedEps']);
+  const sectorPE = firstFinite(eps, ['sectorPE', 'SectorPE']);
+  const reportTitle = codal.latest?.title || '';
+  const hasFinancialReport = /صورت.?های مالی|گزارش فعالیت|میان.?دوره|تفسیری|حسابرسی/i.test(normalizeFaText(reportTitle));
+  const status = info && codal.count
+    ? (hasFinancialReport ? 'گزارش کدال و اطلاعات EPS موجود؛ تحلیل عددی صورت‌ها هنوز کامل نیست' : 'اطلاعیه کدال موجود؛ نوع گزارش مالی نیازمند بررسی')
+    : 'اطلاعات بنیادی/کدال ناقص یا دریافت‌نشده';
+  return {
+    ...candidate,
+    epsValue,
+    estimatedEPS,
+    sectorPE,
+    codalCount: codal.count,
+    latestCodalTitle: reportTitle,
+    latestCodalDate: codal.latest?.date || '',
+    fundamentalStatus: status,
+    fundamentalReady: Boolean(info && codal.count && (epsValue !== null || estimatedEPS !== null) && sectorPE !== null),
+    liveQuote,
+    liveReady,
+    liveTrendConfirmed,
+    liveQuoteError: outcomes[2].status === 'rejected' ? outcomes[2].reason?.message || 'خطای نامشخص' : ''
+  };
+}
+
+async function runPool(items, concurrency, task, onProgress) {
+  let cursor = 0;
+  let done = 0;
+  const results = [];
+  const errors = [];
+  const worker = async () => {
+    while (cursor < items.length) {
+      const index = cursor++;
+      const item = items[index];
+      try {
+        const result = await task(item, index);
+        if (result && result.ok === false) errors.push({ item, reason: result.reason || 'داده ناکافی' });
+        else if (result) results.push(result);
+      } catch (error) {
+        errors.push({ item, reason: error.message || 'خطای دریافت' });
+      }
+      done += 1;
+      if (onProgress) onProgress(done, items.length, results.length, errors.length);
+      await sleep(160);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => worker()));
+  return { results, errors };
+}
+
+async function runFullMarketScan() {
+  const button = $('autoScreenBtn');
+  button.disabled = true;
+  $('autoScreenRows').replaceChildren();
+  $('autoScreenMeta').textContent = '';
+  $('autoScreenPick').textContent = '';
+  const stage = (message, kind = 'warning') => setStatus('autoScreenStatus', message, kind);
+  try {
+    stage('مرحله ۱ از ۶: دریافت آنلاین وضعیت کلی بازار و شاخص‌ها...');
+    const market = await loadMarketOverview();
+    if (!market) throw new Error('وضعیت کلی بازار از API دریافت نشد؛ برای جلوگیری از تحلیل بر پایه داده ناقص، غربالگری متوقف شد.');
+
+    stage('مرحله ۲ از ۶: دریافت فهرست صنایع و رتبه‌بندی تاریخچه همه شاخص‌ها...');
+    const industryRows = await loadIndustryIndices();
+    if (!industryRows?.length) throw new Error('فهرست صنایع دریافت نشد.');
+    const ranking = await rankAllIndustries();
+    if (!ranking?.eligible?.length) {
+      $('autoScreenPick').textContent = 'در این اجرا هیچ صنعتی تمام شروط اولیه را نداشت؛ برنامه نمادی را به‌اجبار انتخاب نمی‌کند.';
+      stage('رتبه‌بندی انجام شد، اما صنعت واجد شرایطی وجود ندارد؛ غربالگری نمادها انجام نشد.', 'warning');
+      return;
+    }
+
+    const selectedIndustries = ranking.eligible.slice(0, 3).map(item => ({
+      code: String(item.code), name: item.name, market: item.row?._marketFlow === 1 ? 'بورس' : 'فرابورس', score: item.score,
+      rs: item.rs, excess20: item.excess20, excess60: item.excess60
+    }));
+    stage(`مرحله ۳ از ۶: دریافت اعضای ${fa(selectedIndustries.length, 0)} صنعت برتر از API اعضای شاخص...`);
+    const memberResults = await runPool(selectedIndustries, 2, async industry => {
+      const payload = await api(`/ClosingPrice/GetIndexCompany/${industry.code}`);
+      const normalized = normalizeIndexMembers(payload, industry);
+      if (!normalized.rows.length) throw new Error(`فهرست اعضای ${industry.name} خالی است (خام: ${normalized.rawCount})`);
+      return { ok: true, industry, members: normalized.rows, rawCount: normalized.rawCount };
+    }, (done, total, ok, failed) => stage(`دریافت اعضای صنایع: ${fa(done, 0)} از ${fa(total, 0)} | موفق ${fa(ok, 0)} | ناموفق ${fa(failed, 0)}`));
+    const memberMap = new Map();
+    memberResults.results.forEach(result => result.members.forEach(member => {
+      const existing = memberMap.get(member.code);
+      if (existing) existing.industries = [...new Set([...existing.industries, member.industryName])];
+      else memberMap.set(member.code, { ...member, industries: [member.industryName] });
+    }));
+    const members = [...memberMap.values()];
+    if (members.length < 5) throw new Error(`تعداد اعضای قابل‌استفاده صنایع منتخب کافی نیست (${members.length}).`);
+
+    stage(`مرحله ۴ از ۶: غربالگری تکنیکال و الگوهای کلاسیک ${fa(members.length, 0)} نماد؛ این مرحله ممکن است چند دقیقه طول بکشد...`);
+    const technical = await runPool(members, 3, async member => {
+      const result = await fetchAndScreenMember(member, market.mainDate);
+      if (!result.ok) return result;
+      return result;
+    }, (done, total, ok, failed) => stage(`تحلیل تاریخچه نمادها: ${fa(done, 0)} از ${fa(total, 0)} | واجد تحلیل ${fa(ok, 0)} | ناکافی/ناموفق ${fa(failed, 0)}`));
+    const technicalCandidates = technical.results.filter(item => item.eligible)
+      .sort((a, b) => b.techScore - a.techScore || b.avgValue20 - a.avgValue20)
+      .slice(0, 12);
+    if (!technicalCandidates.length) {
+      $('autoScreenMeta').textContent = `نمادهای عضو صنایع منتخب: ${fa(members.length, 0)} | تحلیل موفق: ${fa(technical.results.length, 0)} | تاریخچه ناکافی/خطا: ${fa(technical.errors.length, 0)}`;
+      $('autoScreenPick').textContent = 'هیچ نمادی شروط اولیه روند، مومنتوم و نقدشوندگی را نداشت.';
+      stage('غربالگری تکنیکال کامل شد؛ نماد واجد شرایطی برای بررسی جریان پول پیدا نشد.', 'warning');
+      return;
+    }
+
+    stage(`مرحله ۵ از ۶: بررسی ورود پول حقیقی و قدرت خریدار برای ${fa(technicalCandidates.length, 0)} نامزد برتر...`);
+    const money = await runPool(technicalCandidates, 2, enrichWithMoneyFlow, (done, total, ok, failed) =>
+      stage(`تحلیل جریان پول حقیقی: ${fa(done, 0)} از ${fa(total, 0)} | موفق ${fa(ok, 0)} | ناکافی/ناموفق ${fa(failed, 0)}`));
+    const moneyReadyCandidates = money.results.filter(item => item.smartReady);
+    const moneyCandidates = moneyReadyCandidates.filter(item => item.smartEligible)
+      .sort((a, b) => ((b.techScore * 0.55 + b.smartScore * 0.45) - (a.techScore * 0.55 + a.smartScore * 0.45)));
+    if (!moneyCandidates.length) {
+      $('autoScreenMeta').textContent = `نامزد تکنیکال: ${fa(technicalCandidates.length, 0)} | داده پول حقیقی قابل‌محاسبه: ${fa(moneyReadyCandidates.length, 0)} | واجد شرط ورود پول: صفر | خطا/ناکافی: ${fa(money.errors.length, 0)}`;
+      $('autoScreenPick').textContent = 'با وجود دریافت بخشی از داده‌های حقیقی/حقوقی، هیچ نمادی شروط ورود پول حقیقی و قدرت خریدار را هم‌زمان نداشت؛ هیچ نمادی منتخب نمی‌شود.';
+      stage('شرط ورود پول حقیقی در هیچ نامزدی تأیید نشد؛ برنامه از معرفی نماد خودداری کرد.', 'warning');
+      return;
+    }
+
+    stage(`مرحله ۶ از ۶: دریافت تصویر تازه دیده‌بان TSETMC، قیمت آنلاین و آخرین اطلاعیه‌های کدال برای ${fa(Math.min(8, moneyCandidates.length), 0)} نامزد...`);
+    const liveMarketIndex = await fetchLiveMarketWatchIndex();
+    const finalistPool = moneyCandidates.slice(0, 8);
+    const finalists = await runPool(finalistPool, 2, (candidate) => fetchFundamentalAvailability(candidate, liveMarketIndex), (done, total, ok, failed) =>
+      stage(`بررسی قیمت و تاریخ رویداد آنلاین، EPS و کدال: ${fa(done, 0)} از ${fa(total, 0)} | پاسخ کامل ${fa(ok, 0)} | خطا/ناکافی ${fa(failed, 0)}`));
+    const finalRows = finalists.results.map(item => ({
+      ...item,
+      finalScore: item.techScore * 0.55 + item.smartScore * 0.45,
+      industryLabel: item.industries.join('، ')
+    })).sort((a, b) => Number(b.liveTrendConfirmed) - Number(a.liveTrendConfirmed) || Number(b.liveReady) - Number(a.liveReady) || b.finalScore - a.finalScore);
+    finalRows.forEach((item, index) => {
+      const tr = document.createElement('tr');
+      const pattern = item.strongestPattern
+        ? `${item.strongestPattern.name}${item.strongestPattern.breakDate ? '؛ شکست' : ''}${item.inverseHeadShoulders ? ' ★' : ''}`
+        : 'الگوی صعودی معتبر شناسایی نشد';
+      const cells = [
+        fa(index + 1, 0), `${item.symbol} | ${item.name}`,
+        item.industryLabel,
+        `${fa(item.techScore, 1)}${item.eligible ? ' ✓' : ''}`,
+        `${fa(item.flow5, 2)}٪`, item.buyerPower === null ? 'نامشخص' : fa(item.buyerPower, 2),
+        fa(item.rsi, 1), pattern, item.fundamentalStatus,
+        item.liveQuote?.marketDate ? `${dateText(item.liveQuote.marketDate)} ${item.liveQuote.marketTime || 'زمان نامشخص'}${item.liveTrendConfirmed ? ' ✓ روند' : ' | تأیید روند نشد'}` : 'تاریخ فید تأیید نشد',
+        item.liveQuote?.last > 0 ? fa(item.liveQuote.last, 0) : (item.liveQuote?.close > 0 ? fa(item.liveQuote.close, 0) : 'ناموجود'),
+        fa(item.finalScore, 1)
+      ];
+      cells.forEach((value, cellIndex) => {
+        const td = document.createElement('td');
+        td.textContent = value;
+        if (cellIndex === 11) td.className = item.liveReady && index === 0 ? 'green' : '';
+        if (cellIndex === 8 && !item.fundamentalReady) td.className = 'warning';
+        if (cellIndex === 9 && !item.liveReady) td.className = 'warning';
+        tr.appendChild(td);
+      });
+      $('autoScreenRows').appendChild(tr);
+    });
+
+    const marketStatus = $('marketStatus');
+    const defensiveMarket = marketStatus.className.includes('danger') || /پایین میانگین‌های ۵۰ و ۲۰۰/.test(marketStatus.textContent);
+    const top = finalRows.find(item => item.liveReady && item.liveTrendConfirmed) || null;
+    const firstHistoryCandidate = finalRows[0] || null;
+    const latestDate = firstHistoryCandidate?.latestDate || market.mainDate;
+    const flowCoverageText = market.flow ? `پوشش جریان حقیقی کل بازار ${fa(market.flow.coverage, 1)}٪` : 'جریان حقیقی تجمیعی کل بازار در این اجرا ناموجود';
+    const liveCount = finalRows.filter(item => item.liveReady).length;
+    const liveTrendCount = finalRows.filter(item => item.liveReady && item.liveTrendConfirmed).length;
+    $('autoScreenMeta').textContent = `تاریخ مرجع شاخص‌ها: ${dateText(market.mainDate)} | زمان دریافت: ${new Date(market.receivedAt).toLocaleString('fa-IR')} | صنایع بررسی‌شده: ${fa(industryRows.length, 0)} | صنایع انتخاب‌شده: ${selectedIndustries.map(item => item.name).join('، ')} | اعضای یکتا: ${fa(members.length, 0)} | تاریخچه‌های تکنیکال معتبر: ${fa(technical.results.length, 0)} | نامزدهای دارای تاریخ/قیمت آنلاین تأییدشده: ${fa(liveCount, 0)} از ${fa(finalRows.length, 0)} | تأیید قیمت آنلاین بالای MA50 و MA200: ${fa(liveTrendCount, 0)} | ${flowCoverageText} | تاریخ آخرین رکورد روزانه نامزد اول: ${dateText(latestDate)}.`;
+    const marketCaution = defensiveMarket ? 'بازار در وضعیت روندی احتیاطی/نزولی است. ' : '';
+    if (!top) {
+      $('autoScreenPick').textContent = liveCount
+        ? 'قیمت آنلاین برخی نامزدها دریافت و تاریخ‌گذاری شد، اما قیمت فعلی هیچ‌کدام هم‌زمان بالاتر از میانگین‌های ۵۰ و ۲۰۰ روزه نبود؛ بنابراین نمادی به‌عنوان گزینه ورود معرفی نمی‌شود.'
+        : 'نامزدهای تکنیکال بررسی شدند، اما تاریخ رویداد یا قیمت آنلاین هیچ‌کدام از نامزدهای نهایی از فید TSETMC قابل تأیید نبود؛ بنابراین برنامه نمادی را به‌عنوان گزینه فعلی معرفی نمی‌کند.';
+    } else {
+      const liveStamp = `${dateText(top.liveQuote.marketDate)} ${top.liveQuote.marketTime || 'زمان رویداد نامشخص'}`;
+      const livePrice = top.liveQuote.last > 0 ? top.liveQuote.last : top.liveQuote.close;
+      const fundamentalsReady = Boolean(top.fundamentalReady);
+      $('autoScreenPick').textContent = `${marketCaution}نامزد اول دارای قیمت آنلاین معتبر: ${top.symbol} (${top.name}) از صنعت ${top.industryLabel} | آخرین معامله ${fa(livePrice, 0)} ریال در ${liveStamp} | امتیاز ترکیبی غربالگری ${fa(top.finalScore, 1)} از ۱۰۰ | ورود پول حقیقی ۵ جلسه ${fa(top.flow5, 2)}٪ | قدرت خریدار ${top.buyerPower === null ? 'نامشخص' : fa(top.buyerPower, 2)} | ${top.strongestPattern ? `الگوی صعودی: ${top.strongestPattern.name}` : 'الگوی صعودی تأییدشده ندارد'}. ${fundamentalsReady ? 'اطلاعات پایه EPS و کدال موجود است، اما تحلیل عددی صورت‌های مالی و مقایسه فصلی هنوز کامل نیست.' : 'اطلاعات بنیادی/کدال برای تأیید کافی نیست.'} این خروجی نامزد بررسی است، نه دستور خرید.`;
+    }
+    window.autoScreenResults = finalRows;
+    const warnings = [];
+    if (memberResults.errors.length) warnings.push(`${memberResults.errors.length} صنعت عضو قابل‌دریافت نداشت`);
+    if (technical.errors.length) warnings.push(`${technical.errors.length} نماد تاریخچه کافی/قابل‌دریافت نداشت`);
+    if (money.errors.length) warnings.push(`${money.errors.length} نامزد داده پول حقیقی کامل نداشت`);
+    if (finalists.errors.length) warnings.push(`${finalists.errors.length} نامزد اطلاعات EPS/کدال کامل نداشت`);
+    if (market.warnings?.length) warnings.push('داده‌های کلی بازار همراه هشدار بودند');
+    stage(`غربالگری خودکار پایان یافت. ${warnings.length ? `محدودیت‌ها: ${warnings.join('؛ ')}.` : 'داده‌های مراحل غربالگری دریافت شدند.'} پوشش قیمت آنلاین معتبر: ${fa(liveCount, 0)} از ${fa(finalRows.length, 0)}؛ تأیید روند با قیمت فعلی: ${fa(liveTrendCount, 0)}. قبل از هر تصمیم، وضعیت بنیادی باید کامل ارزیابی شود.`, warnings.length || defensiveMarket || !top || !top.fundamentalReady ? 'warning' : 'success');
+  } catch (error) {
+    stage(`تحلیل خودکار کامل نشد: ${error.message}`, 'danger');
+  } finally {
+    button.disabled = false;
+  }
+}
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
