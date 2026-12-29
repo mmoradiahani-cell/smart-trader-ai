@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.18</title>
+  <title>Smart Trader AI v6.2.19</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -213,6 +213,7 @@
     <div id="marketIndexMetrics" class="grid"></div>
     <h3>ساختار روند و قدرت نسبی بر اساس آخرین کندل کامل روزانه</h3>
     <div id="marketTrendMetrics" class="grid"></div>
+    <details class="subPanel" id="marketReversalAlertsPanel"><summary><strong>هشدار تغییر ساختار روند شاخص‌ها (نسخه آزمایشی)</strong></summary><p class="muted">فقط کندل‌های کامل روزانه؛ پیوت با دو جلسه تأخیر تأیید می‌شود. هشدار اولیه/تأییدشده بر اساس شکست آخرین حمایت یا مقاومت پیوتی است. این خروجی توصیه خریدوفروش یا احتمال سود نیست.</p><div id="marketReversalAlerts" class="grid"></div></details>
     <h3>ارزیابی موقت درون‌روزی بر اساس آخرین رویداد شاخص</h3>
     <div id="marketIntradayTrendMetrics" class="grid"></div>
     <canvas id="marketComparisonChart" aria-label="مقایسه عملکرد نرمال‌شده شاخص کل و شاخص هم‌وزن"></canvas>
@@ -414,7 +415,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.18 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ نسخه ۶.۲.۱۸ وضعیت توقف نماد را در اعتبارسنجی snapshot لحاظ می‌کند</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.19 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ موتور اولیه هشدار ساختار روند با پیوت‌های تأییدشده افزوده شد</small></p>
 </main>
 
 <script>
@@ -1101,7 +1102,105 @@ async function fetchWebGwJson(path, timeoutMs = 18000) {
   }
 }
 
+// Causal market-structure engine: a pivot at i is usable only after two later
+// completed sessions (confirmedAt=i+2). Re-evaluating a cutoff never reads future rows.
+function detectConfirmedMarketPivots(history, cutoff = history.length - 1, radius = 2) {
+  const pivots = [];
+  const end = Math.min(cutoff, history.length - 1);
+  for (let i = radius; i <= end - radius; i += 1) {
+    const confirmedAt = i + radius;
+    if (confirmedAt > end) continue;
+    const high = number(history[i].priceMax) || number(history[i].pClosing);
+    const low = number(history[i].priceMin) || number(history[i].pClosing);
+    let isHigh = true, isLow = true;
+    for (let j = i - radius; j <= i + radius; j += 1) {
+      if (j === i) continue;
+      const otherHigh = number(history[j].priceMax) || number(history[j].pClosing);
+      const otherLow = number(history[j].priceMin) || number(history[j].pClosing);
+      if (otherHigh >= high) isHigh = false;
+      if (otherLow <= low) isLow = false;
+    }
+    if (isHigh) pivots.push({ type: 'high', pivotIndex: i, confirmedAt, date: history[i].dEven, value: high, confirmedDate: history[confirmedAt].dEven });
+    if (isLow) pivots.push({ type: 'low', pivotIndex: i, confirmedAt, date: history[i].dEven, value: low, confirmedDate: history[confirmedAt].dEven });
+  }
+  return pivots.sort((a, b) => a.confirmedAt - b.confirmedAt || a.pivotIndex - b.pivotIndex);
+}
+
+function analyzeMarketStructureAlert(history, label) {
+  const rows = Array.isArray(history) ? history : [];
+  if (rows.length < 12) return { label, status: 'داده ناکافی', detail: 'برای تأیید پیوت‌ها حداقل ۱۲ کندل کامل لازم است.', pivots: 0 };
+  const last = rows.length - 1;
+  const pivots = detectConfirmedMarketPivots(rows, last, 2);
+  const lows = pivots.filter(p => p.type === 'low');
+  const highs = pivots.filter(p => p.type === 'high');
+  const support = lows.length ? lows[lows.length - 1] : null;
+  const resistance = highs.length ? highs[highs.length - 1] : null;
+  const close = number(rows[last].pClosing);
+  const prevClose = number(rows[last - 1]?.pClosing);
+  const belowSupport = Boolean(support && close < support.value * 0.995);
+  const belowSupportTwice = Boolean(support && belowSupport && prevClose < support.value * 0.995);
+  const aboveResistance = Boolean(resistance && close > resistance.value * 1.005);
+  const aboveResistanceTwice = Boolean(resistance && aboveResistance && prevClose > resistance.value * 1.005);
+  const closes = rows.map(r => number(r.pClosing));
+  const ma50 = sma(closes, 50).at(-1);
+  const ma200 = sma(closes, 200).at(-1);
+  const belowMa50 = ma50 !== null && close < ma50;
+  const belowMa200 = ma200 !== null && close < ma200;
+  const aboveMa50 = ma50 !== null && close > ma50;
+  const aboveMa200 = ma200 !== null && close > ma200;
+  let status = 'بدون هشدار ساختاری';
+  let direction = 'neutral';
+  const evidence = [];
+  if (belowSupport) {
+    direction = 'bearish'; evidence.push(`شکست آخرین کف پیوتی ${fa(support.value, 0)}`);
+    if (belowMa50) evidence.push('قیمت زیر MA50');
+    if (belowMa200) evidence.push('قیمت زیر MA200');
+    status = belowSupportTwice ? 'هشدار تأییدشده نزولی' : 'هشدار اولیه نزولی';
+    if (belowSupportTwice) evidence.push('دو بسته‌شدن متوالی زیر حمایت');
+  } else if (aboveResistance) {
+    direction = 'bullish'; evidence.push(`عبور از آخرین سقف پیوتی ${fa(resistance.value, 0)}`);
+    if (aboveMa50) evidence.push('قیمت بالای MA50');
+    if (aboveMa200) evidence.push('قیمت بالای MA200');
+    status = aboveResistanceTwice ? 'هشدار تأییدشده صعودی' : 'هشدار اولیه صعودی';
+    if (aboveResistanceTwice) evidence.push('دو بسته‌شدن متوالی بالای مقاومت');
+  } else {
+    evidence.push('شکست تأییدشده‌ای در آخرین حمایت/مقاومت پیوتی مشاهده نشد.');
+  }
+  return {
+    label, status, direction, date: rows[last].dEven,
+    detail: evidence.join('؛ '), pivots: pivots.length,
+    support: support ? { value: support.value, date: support.date, confirmedDate: support.confirmedDate } : null,
+    resistance: resistance ? { value: resistance.value, date: resistance.date, confirmedDate: resistance.confirmedDate } : null,
+    ma50, ma200, close
+  };
+}
+
+function renderMarketReversalAlerts(mainHistory, equalHistory) {
+  const results = [
+    analyzeMarketStructureAlert(mainHistory, 'شاخص کل'),
+    analyzeMarketStructureAlert(equalHistory, 'شاخص هم‌وزن')
+  ];
+  window.marketReversalAlertResults = results;
+  const host = $('marketReversalAlerts');
+  if (!host) return results;
+  host.replaceChildren(...results.map(result => {
+    const card = document.createElement('div');
+    card.className = 'metric';
+    const title = document.createElement('strong'); title.textContent = `${result.label}: ${result.status}`;
+    const date = document.createElement('div'); date.textContent = result.date ? `مبنای کندل کامل: ${dateText(result.date)}` : '';
+    const detail = document.createElement('div'); detail.textContent = result.detail;
+    const levels = document.createElement('small'); levels.className = 'muted';
+    const supportText = result.support ? `حمایت پیوتی: ${fa(result.support.value, 0)} (وقوع ${dateText(result.support.date)}؛ تأیید ${dateText(result.support.confirmedDate)})` : 'حمایت پیوتی: داده ناکافی';
+    const resistanceText = result.resistance ? `مقاومت پیوتی: ${fa(result.resistance.value, 0)} (وقوع ${dateText(result.resistance.date)}؛ تأیید ${dateText(result.resistance.confirmedDate)})` : 'مقاومت پیوتی: داده ناکافی';
+    levels.textContent = `${supportText} | ${resistanceText} | پیوت‌های تأییدشده: ${fa(result.pivots, 0)}`;
+    card.append(title, date, detail, levels);
+    return card;
+  }));
+  return results;
+}
+
 function renderMarketIndexData(mainRow, equalRow, mainHistory, equalHistory, mainQuote, equalQuote) {
+  renderMarketReversalAlerts(mainHistory, equalHistory);
   const mainDailyIndicators = calculateIndicators(mainHistory);
   const equalDailyIndicators = calculateIndicators(equalHistory);
   const mainLastHistory = mainHistory[mainHistory.length - 1];
