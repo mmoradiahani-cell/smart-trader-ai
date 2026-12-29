@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.23</title>
+  <title>Smart Trader AI v6.2.24</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -492,7 +492,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.23 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ پوشش امتیاز ترکیبی، تشخیص نوع ابزار و برچسب‌های دقیق جریان حقیقی/حقوقی اصلاح شد</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.24 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، افق کندل‌ها و تفسیر قدرت خریدار اصلاح شد</small></p>
 </main>
 
 <script>
@@ -607,6 +607,35 @@ function getEquitySessionPhase(dateValue, timeValue) {
   if (minutes < 9 * 60) return 'preopen';
   if (minutes < 13 * 60) return 'trading';
   return 'after-close';
+}
+
+function evaluateTsetmcQuoteFreshness(liveQuote, now = new Date(), maxAgeSeconds = 180) {
+  const clock = tehranClockParts(now);
+  const today = `${clock.year}${clock.month}${clock.day}`;
+  const nowTime = `${String(clock.hour).padStart(2, '0')}:${String(clock.minute).padStart(2, '0')}:${String(clock.second).padStart(2, '0')}`;
+  const currentPhase = getEquitySessionPhase(today, nowTime);
+  const eventDate = normalizeLiveMarketDate(liveQuote?.marketDate);
+  const eventTime = normalizeLiveMarketTime(liveQuote?.marketTime);
+  const eventPhase = eventDate && eventTime ? getEquitySessionPhase(eventDate, eventTime) : 'unknown';
+  const toSeconds = (value) => {
+    const digits = String(value || '').replace(/\D/g, '').padStart(6, '0').slice(0, 6);
+    return Number(digits.slice(0, 2)) * 3600 + Number(digits.slice(2, 4)) * 60 + Number(digits.slice(4, 6));
+  };
+  const ageSeconds = eventDate === today && eventTime
+    ? toSeconds(nowTime) - toSeconds(eventTime) : null;
+  const eventFresh = ageSeconds !== null && ageSeconds >= 0 && ageSeconds <= maxAgeSeconds;
+  const isLive = currentPhase === 'trading'
+    && eventDate === today
+    && eventPhase === 'trading'
+    && eventFresh;
+  const reasons = [];
+  if (currentPhase !== 'trading') reasons.push('در زمان مشاهده، بازار سهام در مرحله انجام معاملات نیست');
+  if (!eventDate || !eventTime) reasons.push('تاریخ یا ساعت رویداد قیمت نامشخص است');
+  else if (eventDate !== today) reasons.push('تاریخ رویداد قیمت با تاریخ جاری تهران یکسان نیست');
+  if (eventPhase !== 'trading') reasons.push('زمان رویداد در ساعات انجام معاملات سهام ثبت نشده است');
+  if (ageSeconds !== null && ageSeconds < 0) reasons.push('زمان رویداد از ساعت فعلی جلوتر است');
+  else if (ageSeconds !== null && ageSeconds > maxAgeSeconds) reasons.push(`رویداد قیمت بیش از ${maxAgeSeconds} ثانیه از زمان فعلی فاصله دارد`);
+  return { isLive, today, nowTime, currentPhase, eventDate, eventTime, eventPhase, ageSeconds, maxAgeSeconds, reasons };
 }
 
 function updateMarketHoursPanel() {
@@ -2984,6 +3013,25 @@ async function searchSymbol() {
     }
 
     const ranked = items.map((item, index) => ({ item, index, rank: instrumentSearchRank(item, query) }));
+    const exactUnknown = ranked
+      .filter((entry) => entry.rank.matchRank <= 1 && entry.rank.type.key === 'unknown' && /^\d{8,20}$/.test(String(entry.item.insCode || '')))
+      .slice(0, 3);
+    await Promise.allSettled(exactUnknown.map(async (entry) => {
+      const identityResponse = await api(`/Instrument/GetInstrumentIdentity/${encodeURIComponent(String(entry.item.insCode))}`, 10000);
+      const identity = identityResponse?.instrumentIdentity || identityResponse?.instrument || identityResponse;
+      if (!identity || typeof identity !== 'object') return;
+      entry.item = {
+        ...entry.item,
+        cIsin: entry.item.cIsin || identity.cIsin,
+        yVal: entry.item.yVal ?? identity.yVal,
+        sector: entry.item.sector || identity.sector,
+        subSector: entry.item.subSector || identity.subSector,
+        flow: entry.item.flow ?? identity.flow,
+        flowTitle: entry.item.flowTitle || identity.flowTitle,
+        cgrValCotTitle: entry.item.cgrValCotTitle || identity.cgrValCotTitle
+      };
+      entry.rank = instrumentSearchRank(entry.item, query);
+    }));
     ranked.sort((a, b) => a.rank.matchRank - b.rank.matchRank
       || a.rank.typeRank - b.rank.typeRank
       || String(a.item.lVal18AFC || '').localeCompare(String(b.item.lVal18AFC || ''), 'fa')
@@ -2992,7 +3040,8 @@ async function searchSymbol() {
     const counts = new Map();
     ranked.forEach((entry) => counts.set(entry.rank.type.label, (counts.get(entry.rank.type.label) || 0) + 1));
     const countText = Array.from(counts.entries()).map(([label, count]) => `${label}: ${fa(count, 0)}`).join(' | ');
-    $('searchStatus').textContent = `تعداد نتایج: ${fa(items.length, 0)}؛ تطبیق دقیق نماد/نام در اولویت است. دسته‌بندی: ${countText}. نوع ابزار را پیش از انتخاب بررسی کنید.`;
+    const enrichedCount = exactUnknown.filter((entry) => entry.rank.type.key !== 'unknown').length;
+    $('searchStatus').textContent = `تعداد نتایج: ${fa(items.length, 0)}؛ تطبیق دقیق نماد/نام در اولویت است. هویت تکمیلی برای ${fa(enrichedCount, 0)} نتیجه دقیق بررسی شد (حداکثر سه درخواست). دسته‌بندی: ${countText}. نوع ابزار را پیش از انتخاب بررسی کنید.`;
 
     ranked.slice(0, 60).forEach(({ item, rank }) => {
       const button = document.createElement('button');
@@ -3327,7 +3376,7 @@ async function fetchLiveClientTypeSnapshot(instrumentCode) {
   return { ...normalized, receivedAt: new Date() };
 }
 
-function renderLiveClientTypeSnapshot(snapshot, liveQuote, latestDaily, error = null) {
+function renderLiveClientTypeSnapshot(snapshot, liveQuote, latestDaily, error = null, now = new Date()) {
   $('liveFlowMetrics').replaceChildren();
   if (!snapshot) {
     setStatus('liveFlowStatus', `تصویر جاری حقیقی/حقوقی دریافت نشد: ${error?.message || 'خطای نامشخص'}. داده روزانه قبلی در بخش تاریخی باقی می‌ماند و به‌عنوان داده لحظه‌ای نمایش داده نمی‌شود.`, 'warning');
@@ -3358,10 +3407,10 @@ function renderLiveClientTypeSnapshot(snapshot, liveQuote, latestDaily, error = 
   const exactNetValue = snapshot.exactValueAvailable ? snapshot.exactNetIndividualValue : null;
 
   const dataDateValid = quoteDateValid && explicitSnapshotDateMatches;
-  const inEquityTradingHours = liveQuote?.marketPhase === 'trading';
-  // A timestamp inside the session is not enough: TSETMC may return a recent
-  // quote for a halted/prohibited instrument. Only an explicitly permitted,
-  // non-halted state can be labelled as a live trading snapshot.
+  const quoteFreshness = evaluateTsetmcQuoteFreshness(liveQuote, now);
+  const inEquityTradingHours = quoteFreshness.isLive;
+  // The current Tehran clock, today's date, the event timestamp freshness,
+  // event session, volume reconciliation and instrument state must all agree.
   const instrumentStatus = String(liveQuote?.instrumentStatus || '').trim();
   const statusAllowsTrading = /مجاز/.test(instrumentStatus)
     && !/(ممنوع|متوقف)/.test(instrumentStatus);
@@ -3405,11 +3454,11 @@ function renderLiveClientTypeSnapshot(snapshot, liveQuote, latestDaily, error = 
     : ' | ارزش خالص نمایش‌داده‌شده برآوردی است، نه ارزش واقعی معامله حقیقی';
 
   if (canTreatAsLive) {
-    setStatus('liveFlowStatus', `تصویر جاری حقیقی/حقوقی دریافت شد | رویداد مرجع قیمت: ${eventText} | دریافت snapshot: ${receiveTime} به وقت تهران${dateNote}${estimateNote}. تطبیق حجم خرید و فروش با حجم فید در محدوده ۱٪ است؛ این داده برای مشاهده لحظه‌ای است و به امتیاز تاریخی پول هوشمند اضافه نشده است.`, 'success');
+    setStatus('liveFlowStatus', `تصویر جاری حقیقی/حقوقی دریافت شد | رویداد مرجع قیمت: ${eventText} | دریافت snapshot: ${receiveTime} به وقت تهران${dateNote}${estimateNote}. تطبیق حجم خرید و فروش با حجم فید در محدوده ۱٪ است؛ این داده فقط در صورت تازگی رویداد حداکثر ۱۸۰ ثانیه و بازبودن فعلی بازار، snapshot زنده محسوب می‌شود؛ به امتیاز تاریخی پول هوشمند اضافه نشده است.`, 'success');
   } else {
     const reasons = [];
-    if (!quoteDateValid) reasons.push('تاریخ/ساعت قیمت جاری با تاریخچه روزانه قابل تأیید نیست');
-    if (!inEquityTradingHours) reasons.push('رویداد خارج از ساعات انجام معاملات سهام است و snapshot زنده معاملاتی محسوب نمی‌شود');
+    if (!quoteDateValid) reasons.push('تاریخ/ساعت قیمت با تاریخچه روزانه قابل تأیید نیست');
+    reasons.push(...quoteFreshness.reasons);
     if (!statusAllowsTrading) reasons.push(`وضعیت نماد برای معامله مجاز/فعال تأیید نشد (${instrumentStatus || 'نامشخص'})`);
     if (!explicitSnapshotDateMatches) reasons.push('تاریخ snapshot حقیقی/حقوقی با رویداد قیمت یکسان نیست');
     if (!buyReconciles) reasons.push('حجم خرید حقیقی+حقوقی با حجم فید تطبیق ندارد');
@@ -3681,6 +3730,8 @@ async function loadStock(item) {
     const liveInstrumentStatus = String(live?.instrumentStatus || '').trim();
     const liveStatusAllowsTrading = /مجاز/.test(liveInstrumentStatus)
       && !/(ممنوع|متوقف)/.test(liveInstrumentStatus);
+    const liveQuoteFreshness = evaluateTsetmcQuoteFreshness(live, new Date());
+    const quoteIsLiveNow = Boolean(liveQuoteFreshness.isLive && liveStatusAllowsTrading && liveNotOlderThanHistory);
     const liveUsableForEntry = Boolean(live && liveNotOlderThanHistory
       && livePrice > 0 && liveStatusAllowsTrading);
 
@@ -3688,8 +3739,8 @@ async function loadStock(item) {
     if (live) {
       $('priceDate').textContent = `آخرین رویداد قیمتی TSETMC: ${liveDateLabel} ساعت ${liveTimeLabel} | دریافت در: ${received} به وقت تهران | تاریخچه روزانه برای تحلیل تکنیکال تا: ${dateText(latest.dEven)}`;
       $('priceMetrics').append(
-        metric('آخرین معامله آنلاین', live.last === null ? 'ناموجود' : fa(live.last, 0), 'ریال'),
-        metric('قیمت پایانی آنلاین', live.close === null ? 'ناموجود' : fa(live.close, 0), 'ریال'),
+        metric(quoteIsLiveNow ? 'آخرین معامله جاری حین بازار' : 'آخرین قیمت معامله ثبت‌شده در TSETMC', live.last === null ? 'ناموجود' : fa(live.last, 0), 'ریال'),
+        metric(quoteIsLiveNow ? 'قیمت پایانی فعلی TSETMC' : 'آخرین قیمت پایانی ثبت‌شده', live.close === null ? 'ناموجود' : fa(live.close, 0), 'ریال'),
         metric('تغییر آخرین معامله نسبت به دیروز', live.changePct === null ? 'نامشخص' : `${fa(live.changePct, 2)}٪`),
         metric('کمترین قیمت ثبت‌شده در فید', live.low === null ? 'ناموجود' : fa(live.low, 0), 'ریال'),
         metric('بیشترین قیمت ثبت‌شده در فید', live.high === null ? 'ناموجود' : fa(live.high, 0), 'ریال'),
@@ -3700,7 +3751,8 @@ async function loadStock(item) {
       );
       if (liveUsableForEntry) {
         $('entry').value = String(livePrice);
-        $('calcResult').textContent = `قیمت پیش‌فرض ماشین‌حساب از آخرین داده آنلاین TSETMC برابر ${fa(livePrice, 0)} ریال است؛ رویداد بازار ${liveDateLabel} ساعت ${liveTimeLabel}. این عدد صرفاً مبنای محاسبه است، نه پیشنهاد خرید.`;
+        const calcPriceLabel = quoteIsLiveNow ? 'آخرین داده جاری حین معاملات' : 'آخرین قیمت ثبت‌شده در TSETMC (غیرزنده)';
+        $('calcResult').textContent = `قیمت پیش‌فرض ماشین‌حساب از ${calcPriceLabel} برابر ${fa(livePrice, 0)} ریال است؛ رویداد بازار ${liveDateLabel} ساعت ${liveTimeLabel}. این عدد صرفاً مبنای محاسبه است، نه پیشنهاد خرید.`;
         const phaseNotes = {
           trading: 'رویداد در ساعات انجام معاملات ثبت شده است.',
           preopen: 'رویداد مربوط به پیش‌گشایش است؛ در این مرحله معامله‌ای انجام نمی‌شود.',
@@ -3709,8 +3761,11 @@ async function loadStock(item) {
           closed: 'این رویداد در روز تعطیل هفتگی بازار سهام ثبت شده است.',
           unknown: 'مرحله معاملاتی از زمان رویداد قابل تعیین نیست.'
         };
-        const phaseIsTrading = live.marketPhase === 'trading';
-        setStatus('liveQuoteStatus', `تاریخ رویداد فید معتبر است؛ منبع تاریخ/ساعت: ${live.marketEventSource}. ${phaseNotes[live.marketPhase] || phaseNotes.unknown} قیمت برای مشاهده و محاسبه در دسترس است، اما خارج از ساعات معامله به‌عنوان قیمت لحظه‌ای حین بازار تفسیر نمی‌شود.`, phaseIsTrading ? 'success' : 'warning');
+        const phaseIsTrading = quoteIsLiveNow;
+        const freshnessText = quoteIsLiveNow
+          ? 'ساعت فعلی تهران نیز در بازه معاملات است و رویداد قیمت حداکثر ۱۸۰ ثانیه تازگی دارد.'
+          : `این داده صرفاً آخرین قیمت ثبت‌شده است؛ snapshot زنده تأیید نشد${liveQuoteFreshness.reasons.length ? ` (${liveQuoteFreshness.reasons.join('؛ ')})` : ''}.`;
+        setStatus('liveQuoteStatus', `تاریخ رویداد فید معتبر است؛ منبع تاریخ/ساعت: ${live.marketEventSource}. ${phaseNotes[live.marketPhase] || phaseNotes.unknown} ${freshnessText} قیمت برای مشاهده و محاسبه در دسترس است، اما لزوماً قیمت جاری حین بازار نیست.`, phaseIsTrading ? 'success' : 'warning');
       } else if (!liveStatusAllowsTrading) {
         $('entry').value = '';
         $('calcResult').textContent = `قیمت ورود خودکار تنظیم نشد؛ وضعیت نماد «${liveInstrumentStatus || 'نامشخص'}» است و امکان معامله فعال تأیید نشده است.`;
@@ -3837,7 +3892,8 @@ function renderSmartMoney(prices, clientMap, joinedRows) {
   const sellRealCount = number(latestClient.sell_I_Count);
   const averageBuy = buyRealCount ? buyRealVolume / buyRealCount : 0;
   const averageSell = sellRealCount ? sellRealVolume / sellRealCount : 0;
-  const power = averageSell ? averageBuy / averageSell : 0;
+  const power = buyRealCount > 0 && sellRealCount > 0 && averageSell > 0
+    ? averageBuy / averageSell : null;
 
   const sumBuyVolume = buyRealVolume + number(latestClient.buy_N_Volume);
   const sumSellVolume = sellRealVolume + number(latestClient.sell_N_Volume);
@@ -3857,7 +3913,7 @@ function renderSmartMoney(prices, clientMap, joinedRows) {
     metric(`خالص خرید حقیقی ${sessionLabel}`, toman(latestJoined.netValue), 'تومان'),
     metric('میانگین خرید هر کد حقیقی', fa(averageBuy), 'سهم'),
     metric('میانگین فروش هر کد حقیقی', fa(averageSell), 'سهم'),
-    metric('قدرت خریدار به فروشنده', power ? power.toFixed(2) : 'نامشخص'),
+    metric('قدرت خریدار به فروشنده', power === null ? 'داده ناکافی' : power.toFixed(2)),
     metric('خریداران حقیقی', fa(buyRealCount, 0), 'کد'),
     metric('فروشندگان حقیقی', fa(sellRealCount, 0), 'کد'),
     metric('خالص حجم حقوقی', fa(number(latestClient.buy_N_Volume) - number(latestClient.sell_N_Volume), 0), 'سهم')
@@ -3895,7 +3951,7 @@ function renderSmartMoney(prices, clientMap, joinedRows) {
   const flowScore = clamp(50 + 50 * Math.tanh(s5.flowPct / 5));
   const persistenceScore = positivePersistence * 100;
   const volumeScore = clamp(50 + 20 * Math.log(Math.max(0.05, rvol20 || 0.05)));
-  const powerScore = power > 0 ? clamp(50 + 20 * Math.log(power)) : 50;
+  const powerScore = power !== null ? clamp(50 + 20 * Math.log(Math.max(0.05, power))) : 50;
   const priceScore = clamp(
     50
     + (indicators.ma20 !== null && latestPrice.pClosing >= indicators.ma20 ? 10 : -10)
@@ -3914,18 +3970,38 @@ function renderSmartMoney(prices, clientMap, joinedRows) {
 
   let label = 'بدون نشانه معتبر ورود یا خروج';
   let signalType = 'warning';
-  if (score >= 72 && s5.flowPct >= 3 && s3.flowPct > 0 && positivePersistence >= 0.6 && rvol20 >= 1.5 && power >= 1.2 && pricePositive) {
+  if (score >= 72 && s5.flowPct >= 3 && s3.flowPct > 0 && positivePersistence >= 0.6
+      && rvol20 >= 1.5 && power !== null && power >= 1.2 && pricePositive) {
     label = 'نامزد ورود قوی‌تر پول حقیقی؛ نیازمند تأیید چارت';
     signalType = 'success';
-  } else if (score >= 60 && s5.flowPct > 0 && s3.flowPct > 0 && positivePersistence >= 0.6) {
-    label = 'نشانه احتمالی ورود پول حقیقی';
-    signalType = 'success';
-  } else if (score <= 28 && s5.flowPct <= -3 && s3.flowPct < 0 && negativePersistence >= 0.6 && rvol20 >= 1.5 && power > 0 && power < 0.9 && priceNegative) {
-    label = 'نامزد خروج قوی‌تر پول حقیقی؛ نیازمند تأیید چارت';
-    signalType = 'danger';
-  } else if (score <= 40 && s5.flowPct < 0 && s3.flowPct < 0 && negativePersistence >= 0.6) {
-    label = 'نشانه احتمالی خروج پول حقیقی';
-    signalType = 'danger';
+  } else if (s5.flowPct > 0 && s3.flowPct > 0 && positivePersistence >= 0.6) {
+    if (power !== null && power < 1) {
+      label = 'جریان ارزش حقیقی مثبت، اما قدرت خریدار حقیقی ضعیف';
+      signalType = 'warning';
+    } else if (power === null) {
+      label = 'جریان ارزش حقیقی مثبت؛ قدرت خریدار قابل ارزیابی نیست';
+      signalType = 'warning';
+    } else if (score >= 60 && power < 1.2) {
+      label = 'جریان ارزش حقیقی مثبت؛ قدرت خریدار هنوز تأیید قوی نمی‌دهد';
+      signalType = 'warning';
+    } else if (score >= 60 && power >= 1.2) {
+      label = 'نشانه احتمالی ورود پول حقیقی؛ قدرت خریدار نیز پشتیبانی می‌کند';
+      signalType = 'success';
+    } else {
+      label = 'جریان ارزش حقیقی مثبت، اما شواهد ورود هنوز کافی نیست';
+      signalType = 'warning';
+    }
+  } else if (s5.flowPct < 0 && s3.flowPct < 0 && negativePersistence >= 0.6) {
+    if (power !== null && power > 1) {
+      label = 'جریان ارزش حقیقی منفی، اما قدرت خریدار بالاتر از یک است؛ شواهد مختلط';
+      signalType = 'warning';
+    } else if (score <= 28 && negativePersistence >= 0.6 && rvol20 >= 1.5 && power !== null && power > 0 && power < 0.9 && priceNegative) {
+      label = 'نامزد خروج قوی‌تر پول حقیقی؛ نیازمند تأیید چارت';
+      signalType = 'danger';
+    } else if (score <= 40) {
+      label = 'نشانه احتمالی خروج پول حقیقی';
+      signalType = 'danger';
+    }
   }
 
   setStatus('smartSignal', `${label} | امتیاز آزمایشی: ${score} از ۱۰۰`, signalType);
@@ -3943,7 +4019,7 @@ function renderSmartMoney(prices, clientMap, joinedRows) {
     metric('Z حجم لگاریتمی نسبت به ۵۰ جلسه', volumeZScore === null ? 'داده ناکافی' : volumeZScore.toFixed(2))
   );
 
-  $('smartExplanation').textContent = `قدرت خریدار حقیقی ${sessionLabel}: ${power ? power.toFixed(2) : 'نامشخص'} | بازده ۵ جلسه اخیر: ${return5.toFixed(2)}٪ | روزهای منفی جریان پول در ۱۰ جلسه: ${fa(s10.negativeDays, 0)} از ۱۰. امتیاز و آستانه‌ها آزمایشی‌اند و هنوز با آزمون خارج از نمونه بورس ایران بهینه‌سازی نشده‌اند.`;
+  $('smartExplanation').textContent = `نسبت قدرت خریدار به فروشنده حقیقی ${sessionLabel}: ${power === null ? 'قابل محاسبه نیست' : power.toFixed(2)} (${power === null ? 'نامشخص' : power < 1 ? 'قدرت میانگین فروش هر کد بیشتر است' : power > 1 ? 'قدرت میانگین خرید هر کد بیشتر است' : 'برابر'}) | جریان ارزش حقیقی ۳روزه: ${s3.flowPct.toFixed(2)}٪؛ ۵روزه: ${s5.flowPct.toFixed(2)}٪ | بازده ۵ جلسه اخیر: ${return5.toFixed(2)}٪ | روزهای منفی جریان پول در ۱۰ جلسه: ${fa(s10.negativeDays, 0)} از ۱۰. ورود ارزش حقیقی و قدرت خریدار دو شاهد مستقل‌اند؛ امتیاز و آستانه‌ها آزمایشی‌اند و هنوز با آزمون خارج از نمونه بورس ایران بهینه‌سازی نشده‌اند.`;
 }
 
 function calculateLogVolumeZScore(prices, lastIndex) {
@@ -4898,44 +4974,92 @@ function candleTrend(data, index, direction, lookback = 5) {
   return direction === 'up' ? change > 0.008 : change < -0.008;
 }
 
+function evaluateCandlestickLifecycle(data, candles, index, bias, horizon = 3) {
+  const current = candles[index];
+  const formationDate = String(data[index]?.dEven || '');
+  const evaluated = [];
+  let lastExaminedDate = formationDate;
+  let confirmation = 'در انتظار کندل تأیید';
+  let confirmationStatus = 'pending';
+  let confirmationIndex = null;
+
+  // Only later rows with a complete OHLC candle and a strictly later date
+  // count toward the three-candle horizon. Missing/invalid OHLC rows do not.
+  for (let j = index + 1; j < data.length && evaluated.length < horizon; j += 1) {
+    const date = String(data[j]?.dEven || '');
+    const next = candles[j];
+    if (!/^\d{8}$/.test(date) || date <= formationDate || !next) continue;
+    evaluated.push({ index: j, date, candle: next });
+    const upBreak = next.close > current.high;
+    const downBreak = next.close < current.low;
+    let ok = false, rejected = false;
+    if (bias === 'bullish') { ok = upBreak; rejected = downBreak; }
+    else if (bias === 'bearish') { ok = downBreak; rejected = upBreak; }
+    else { ok = upBreak || downBreak; }
+    if (ok || rejected) {
+      confirmationStatus = ok ? 'confirmed' : 'invalidated';
+      confirmationIndex = j;
+      confirmation = ok
+        ? (bias === 'neutral' ? (upBreak ? 'تأیید جهت صعودی با شکست سقف الگوی خنثی' : 'تأیید جهت نزولی با شکست کف الگوی خنثی') : 'تأییدشده با شکست محدوده کندل الگو')
+        : 'ابطال‌شده با شکست خلاف جهت';
+      break;
+    }
+  }
+
+  if (confirmationStatus === 'pending' && evaluated.length === horizon) {
+    confirmationStatus = 'expired';
+    confirmation = `منقضی‌شده؛ طی ${horizon} کندل کامل معتبر بعدی تأیید یا ابطال نشد`;
+  } else if (confirmationStatus === 'pending') {
+    confirmation = `در انتظار؛ ${fa(evaluated.length, 0)} از ${fa(horizon, 0)} کندل کامل بعدی برای ارزیابی موجود است`;
+  }
+  const evaluationDates = evaluated.map((item) => item.date);
+  const terminalDate = confirmationIndex === null
+    ? (evaluationDates[evaluationDates.length - 1] || null)
+    : String(data[confirmationIndex].dEven);
+  let calendarDaysElapsed = null;
+  if (terminalDate && /^\d{8}$/.test(formationDate)) {
+    const start = new Date(Date.UTC(Number(formationDate.slice(0,4)), Number(formationDate.slice(4,6))-1, Number(formationDate.slice(6,8))));
+    const end = new Date(Date.UTC(Number(terminalDate.slice(0,4)), Number(terminalDate.slice(4,6))-1, Number(terminalDate.slice(6,8))));
+    calendarDaysElapsed = Math.round((end - start) / 86400000);
+  }
+  let lateObserved = null;
+  // A pattern must resolve within a contiguous short window. If the next
+  // tradable OHLC data appears only after a prolonged suspension/data gap,
+  // do not backdate a confirmation/invalidation as if it were timely.
+  if (calendarDaysElapsed !== null && calendarDaysElapsed > 10) {
+    if (confirmationIndex !== null) {
+      lateObserved = { status: confirmationStatus, date: String(data[confirmationIndex].dEven) };
+    }
+    confirmationStatus = 'expired';
+    confirmationIndex = null;
+    confirmation = `منقضی‌شده/غیرقابل ارزیابی؛ بین تشکیل الگو و داده بعدی ${calendarDaysElapsed} روز فاصله تقویمی وجود دارد؛ شکست دیرهنگام سیگنال معتبر این الگو محسوب نمی‌شود`;
+  }
+  return { confirmation, confirmationStatus, confirmationIndex,
+    confirmationDate: confirmationIndex === null ? null : String(data[confirmationIndex].dEven),
+    lateObserved, evaluationDates, evaluatedBars: evaluated.length, calendarDaysElapsed, horizon };
+}
+
 function detectCandlestickPatterns(data, indicators) {
   const out = [];
   if (!Array.isArray(data) || data.length < 15) return out;
   const candles = data.map(candleMetrics);
   const add = (index, name, bias, reason, confirmationRule) => {
     const current = candles[index];
-    const horizon = 3; // evaluate only completed candles after the pattern
-    let confirmation = 'در انتظار کندل تأیید';
-    let confirmationStatus = 'pending';
-    let confirmationIndex = null;
-    const lastCheck = Math.min(data.length - 1, index + horizon);
-    for (let j = index + 1; j <= lastCheck; j += 1) {
-      const next = candles[j];
-      if (!next) continue;
-      const upBreak = next.close > current.high;
-      const downBreak = next.close < current.low;
-      let ok = false, rejected = false;
-      if (bias === 'bullish') { ok = upBreak; rejected = downBreak; }
-      else if (bias === 'bearish') { ok = downBreak; rejected = upBreak; }
-      else { ok = upBreak || downBreak; }
-      if (ok || rejected) {
-        confirmationStatus = ok ? 'confirmed' : 'invalidated';
-        confirmationIndex = j;
-        confirmation = ok
-          ? (bias === 'neutral' ? (upBreak ? 'تأیید جهت صعودی با شکست سقف الگوی خنثی' : 'تأیید جهت نزولی با شکست کف الگوی خنثی') : 'تأییدشده با شکست محدوده کندل الگو')
-          : 'ابطال‌شده با شکست خلاف جهت';
-        break;
-      }
-    }
-    if (confirmationStatus === 'pending' && data.length - 1 >= index + horizon) {
-      confirmationStatus = 'expired';
-      confirmation = `منقضی‌شده؛ طی ${horizon} کندل کامل بعدی تأیید یا ابطال نشد`;
-    }
+    if (!current) return;
+    const lifecycle = evaluateCandlestickLifecycle(data, candles, index, bias, 3);
+    const confirmation = lifecycle.confirmation;
+    const confirmationStatus = lifecycle.confirmationStatus;
+    const confirmationIndex = lifecycle.confirmationIndex;
+    const confirmationDate = lifecycle.confirmationDate;
+    const horizon = lifecycle.horizon;
+    const evaluationDates = lifecycle.evaluationDates;
+    const evaluatedBars = lifecycle.evaluatedBars;
+    const calendarDaysElapsed = lifecycle.calendarDaysElapsed;
     const avgVol = average(data.slice(Math.max(0, index - 20), index).map((r) => number(r.qTotTran5J)));
     const volumeRatio = avgVol > 0 ? current.volume / avgVol : null;
     out.push({ index, name, bias, reason, confirmation, confirmationStatus, confirmationIndex,
-      confirmationDate: confirmationIndex === null ? null : data[confirmationIndex].dEven,
-      confirmationRule, volumeRatio, latest: index === data.length - 1, horizon });
+      confirmationDate, confirmationRule, volumeRatio, latest: index === data.length - 1, horizon,
+      evaluationDates, evaluatedBars, calendarDaysElapsed, lateObserved: lifecycle.lateObserved });
   };
   for (let i = 2; i < data.length; i += 1) {
     const c = candles[i], p = candles[i - 1], pp = candles[i - 2];
@@ -5007,7 +5131,10 @@ function renderCandlestickResults(signals, indicators) {
     const support = Math.min(...lookback.map(r => number(r.priceMin)).filter(v => v > 0));
     const resistance = Math.max(...lookback.map(r => number(r.priceMax)).filter(v => v > 0));
     const location = support > 0 && resistance > 0 ? `حمایت/مقاومت تقریبی ۲۰ جلسه‌ای: ${fa(support,0)} / ${fa(resistance,0)} ریال` : 'حمایت/مقاومت: ناموجود';
-    detail.textContent = `${item.reason} ${item.confirmation}${item.confirmationDate ? ` (${dateText(item.confirmationDate)})` : ''} | وضعیت: ${item.confirmationStatus} | افق ارزیابی: ${fa(item.horizon,0)} کندل کامل | ${vol} | ${momentum} | ${location} | قاعده: ${item.confirmationRule}`;
+    const evaluationText = item.evaluationDates?.length ? ` | کندل‌های کامل بررسی‌شده: ${item.evaluationDates.map(dateText).join('، ')}` : ' | کندل بعدی معتبر هنوز دریافت نشده است';
+    const elapsedText = item.calendarDaysElapsed !== null && item.calendarDaysElapsed > 10 ? ` | فاصله تقویمی: ${fa(item.calendarDaysElapsed,0)} روز؛ به‌علت گسست زمانی، نتیجه شکست دیرهنگام تأیید/ابطال معتبر محسوب نشد` : '';
+    const lateObservedText = item.lateObserved ? ` | شکست دیرهنگام مشاهده‌شده: ${item.lateObserved.status === 'confirmed' ? 'هم‌جهت' : 'خلاف جهت'} در ${dateText(item.lateObserved.date)}؛ صرفاً تشخیصی` : '';
+    detail.textContent = `${item.reason} ${item.confirmation}${item.confirmationDate ? ` (${dateText(item.confirmationDate)})` : ''} | وضعیت: ${item.confirmationStatus} | افق ارزیابی: ${fa(item.horizon,0)} کندل کامل معتبر | تعداد بررسی‌شده: ${fa(item.evaluatedBars,0)}${evaluationText}${elapsedText}${lateObservedText} | ${vol} | ${momentum} | ${location} | قاعده: ${item.confirmationRule}`;
     box.append(title, detail); host.appendChild(box);
   });
   const confirmed = signals.filter(x => x.confirmationStatus === 'confirmed').length;
