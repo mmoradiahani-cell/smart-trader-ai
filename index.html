@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.17</title>
+  <title>Smart Trader AI v6.2.18</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -414,7 +414,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.17 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.18 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ نسخه ۶.۲.۱۸ وضعیت توقف نماد را در اعتبارسنجی snapshot لحاظ می‌کند</small></p>
 </main>
 
 <script>
@@ -2621,7 +2621,14 @@ function renderLiveClientTypeSnapshot(snapshot, liveQuote, latestDaily, error = 
 
   const dataDateValid = quoteDateValid && explicitSnapshotDateMatches;
   const inEquityTradingHours = liveQuote?.marketPhase === 'trading';
-  const canTreatAsLive = dataDateValid && volumeReconciles && inEquityTradingHours;
+  // A timestamp inside the session is not enough: TSETMC may return a recent
+  // quote for a halted/prohibited instrument. Only an explicitly permitted,
+  // non-halted state can be labelled as a live trading snapshot.
+  const instrumentStatus = String(liveQuote?.instrumentStatus || '').trim();
+  const statusAllowsTrading = /مجاز/.test(instrumentStatus)
+    && !/(ممنوع|متوقف)/.test(instrumentStatus);
+  const canTreatAsLive = dataDateValid && volumeReconciles
+    && inEquityTradingHours && statusAllowsTrading;
   const receiveTime = snapshot.receivedAt instanceof Date
     ? snapshot.receivedAt.toLocaleTimeString('fa-IR', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', second: '2-digit' })
     : 'نامشخص';
@@ -2661,6 +2668,7 @@ function renderLiveClientTypeSnapshot(snapshot, liveQuote, latestDaily, error = 
     const reasons = [];
     if (!quoteDateValid) reasons.push('تاریخ/ساعت قیمت جاری با تاریخچه روزانه قابل تأیید نیست');
     if (!inEquityTradingHours) reasons.push('رویداد خارج از ساعات انجام معاملات سهام است و snapshot زنده معاملاتی محسوب نمی‌شود');
+    if (!statusAllowsTrading) reasons.push(`وضعیت نماد برای معامله مجاز/فعال تأیید نشد (${instrumentStatus || 'نامشخص'})`);
     if (!explicitSnapshotDateMatches) reasons.push('تاریخ snapshot حقیقی/حقوقی با رویداد قیمت یکسان نیست');
     if (!buyReconciles) reasons.push('حجم خرید حقیقی+حقوقی با حجم فید تطبیق ندارد');
     if (!sellReconciles) reasons.push('حجم فروش حقیقی+حقوقی با حجم فید تطبیق ندارد');
@@ -2887,7 +2895,11 @@ async function loadStock(item) {
     const liveTimeLabel = live?.marketTime || 'زمان رویداد در پاسخ مشخص نیست';
     const liveNotOlderThanHistory = Boolean(live?.marketDate && Number(live.marketDate) >= Number(latest.dEven));
     const livePrice = live?.last > 0 ? live.last : (live?.close > 0 ? live.close : null);
-    const liveUsableForEntry = Boolean(live && liveNotOlderThanHistory && livePrice > 0);
+    const liveInstrumentStatus = String(live?.instrumentStatus || '').trim();
+    const liveStatusAllowsTrading = /مجاز/.test(liveInstrumentStatus)
+      && !/(ممنوع|متوقف)/.test(liveInstrumentStatus);
+    const liveUsableForEntry = Boolean(live && liveNotOlderThanHistory
+      && livePrice > 0 && liveStatusAllowsTrading);
 
     $('priceMetrics').replaceChildren();
     if (live) {
@@ -2916,6 +2928,10 @@ async function loadStock(item) {
         };
         const phaseIsTrading = live.marketPhase === 'trading';
         setStatus('liveQuoteStatus', `تاریخ رویداد فید معتبر است؛ منبع تاریخ/ساعت: ${live.marketEventSource}. ${phaseNotes[live.marketPhase] || phaseNotes.unknown} قیمت برای مشاهده و محاسبه در دسترس است، اما خارج از ساعات معامله به‌عنوان قیمت لحظه‌ای حین بازار تفسیر نمی‌شود.`, phaseIsTrading ? 'success' : 'warning');
+      } else if (!liveStatusAllowsTrading) {
+        $('entry').value = '';
+        $('calcResult').textContent = `قیمت ورود خودکار تنظیم نشد؛ وضعیت نماد «${liveInstrumentStatus || 'نامشخص'}» است و امکان معامله فعال تأیید نشده است.`;
+        setStatus('liveQuoteStatus', `مظنه دریافت شد، اما وضعیت نماد «${liveInstrumentStatus || 'نامشخص'}» است؛ قیمت فقط برای مشاهده است و به‌عنوان قیمت قابل معامله یا مبنای ورود استفاده نمی‌شود.`, 'warning');
       } else if (!live.marketDate) {
         $('entry').value = '';
         $('calcResult').textContent = 'قیمت ورود خودکار تنظیم نشد؛ فید قیمت دریافت شده اما تاریخ رویداد از پاسخ TSETMC قابل تأیید نیست.';
@@ -4225,7 +4241,10 @@ function analyzeElliottStructure(data) {
     const score = Math.round((valid ? 70 : 35) + Math.min(20, Math.max(0, ratio - 1) * 10) + (seq[5].confirmedAt < data.length ? 10 : 0));
     candidates.push({ direction:bullish?'صعودی':'نزولی', seq, legs, valid, violations, score, invalidation:bullish?vals[0]:vals[0], startIndex:seq[0].index, endIndex:seq[5].index, type:'impulse' });
   }
-  candidates.sort((a,b) => Number(b.valid)-Number(a.valid) || b.score-a.score || b.endIndex-a.endIndex);
+  // The primary Elliott scenario must describe the most recent structure.
+  // A valid but old impulse must not outrank a newer, still-developing count.
+  // Validity and geometric fit break ties only after recency.
+  candidates.sort((a,b) => b.endIndex-a.endIndex || Number(b.valid)-Number(a.valid) || b.score-a.score);
   const main = candidates[0] || null;
   // سه پیوت پایانی می‌توانند شروع/بخشی از یک اصلاح ABC باشند؛ بدون تکمیل و زمینه درجه بالاتر صرفاً سناریوی جایگزین است.
   const tail = pivots.slice(-4);
@@ -4570,21 +4589,30 @@ async function fetchIndustryMemberUniverse(industry) {
   }
 
   const chosenRejected = hydratedIndexMembers.rejected;
+  const expansionRejected = expansion?.rejected || {};
+  const overlapCount = expansion
+    ? Math.max(0, hydratedIndexMembers.rows.length + (expansion.acceptedCount || 0) - chosenRows.length)
+    : 0;
+  const combinedRejected = { ...chosenRejected };
+  for (const [key, value] of Object.entries(expansionRejected)) {
+    combinedRejected[key] = (combinedRejected[key] || 0) + value;
+  }
+  if (overlapCount) combinedRejected.duplicateAcrossSources = overlapCount;
+  const rejectedTotal = Object.values(combinedRejected).reduce((sum, value) => sum + value, 0);
   const diagnostic = {
     endpoint: indexEndpoint,
     source: chosenSource,
-    rawCount: chosenRows.length === hydratedIndexMembers.rows.length ? hydratedIndexMembers.rawCount : expansion?.rawCount,
+    rawCount: hydratedIndexMembers.rawCount + (expansion?.rawCount || 0),
     acceptedCount: chosenRows.length,
-    rejectedCount: Object.values(chosenRejected).reduce((sum, value) => sum + value, 0)
-      + Object.values(expansion?.rejected || {}).reduce((sum, value) => sum + value, 0),
-    rejected: chosenRejected,
+    rejectedCount: rejectedTotal,
+    rejected: combinedRejected,
     payloadType: hydratedIndexMembers.payloadType,
     payloadKeys: hydratedIndexMembers.payloadKeys,
     sampleKeys: hydratedIndexMembers.sampleKeys,
     sampleInstrumentKeys: hydratedIndexMembers.sampleInstrumentKeys,
     sampleCIsinPresent: hydratedIndexMembers.sampleCIsinPresent,
     sampleCIsinFormat: hydratedIndexMembers.sampleCIsinFormat,
-    expansion
+    expansion: expansion ? { ...expansion, overlapCount } : null
   };
   return { members: chosenRows, diagnostic };
 }
