@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.13</title>
+  <title>Smart Trader AI v6.2.14</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -344,7 +344,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.13 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.14 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -1823,7 +1823,7 @@ function historyDiagnosticText(history) {
 }
 
 
-function industryScorecard(row, history, marketHistory, mainIntradayQuote = null) {
+function industryScorecard(row, history, marketHistory, mainIntradayQuote = null, industryIntradayResult = null) {
   const common = commonIndustryMarketHistory(history, marketHistory);
   if (!Array.isArray(history) || history.length < 201) {
     return { ok: false, reason: `تاریخچه کمتر از ۲۰۱ جلسه (${history?.length || 0})` };
@@ -1845,9 +1845,18 @@ function industryScorecard(row, history, marketHistory, mainIntradayQuote = null
       .some(value => value === null || !Number.isFinite(value))) {
     return { ok: false, reason: 'داده کافی برای محاسبه کامل MA20/50/200، RSI یا MACD وجود ندارد' };
   }
-  const industryQuote = normalizeIndexSnapshotRow(row, String(row.insCode), String(row.lVal30 || row.lVal18AFC || ''), 'GetIndexB1LastAll', mainIntradayQuote);
+  // Each industry now receives its own GetIndexB1LastDay request. The catalog
+  // snapshot is retained only as the existing tightly synchronized fallback.
+  const industryQuote = industryIntradayResult?.quote || normalizeIndexSnapshotRow(
+    row, String(row.insCode), String(row.lVal30 || row.lVal18AFC || ''),
+    'GetIndexB1LastAll', mainIntradayQuote
+  );
   const intradayHistory = buildIntradayIndexHistory(history, industryQuote);
   const intradayIndicators = intradayHistory ? calculateIndicators(intradayHistory) : null;
+  const intradayReason = intradayHistory ? null
+    : !industryQuote ? (industryIntradayResult?.error || 'هیچ snapshot معتبر شاخص صنعت دریافت نشد')
+    : !isTodayIndexQuote(industryQuote) ? `رویداد فید مربوط به امروز/ساعات معامله سهام نیست (${dateText(industryQuote.date)} ${industryQuote.time})`
+    : 'تاریخ فید با آخرین کندل روزانه هم‌تراز نشد؛ از ساخت RSI موقت خودداری شد';
   // Score every industry on the same completed-daily basis; intraday values are a separate overlay.
   const indicators = dailyIndicators;
   const liveRelativeChange = industryQuote && isTodayIndexQuote(industryQuote)
@@ -1902,6 +1911,14 @@ function industryScorecard(row, history, marketHistory, mainIntradayQuote = null
     dailyRsi: dailyIndicators.rsi,
     intradayRsi: intradayIndicators?.rsi ?? null,
     intradayQuote: intradayHistory ? industryQuote : null,
+    intradayDiagnostics: {
+      source: industryQuote?.source || null,
+      rawCount: industryIntradayResult?.rawCount ?? null,
+      validCount: industryIntradayResult?.validCount ?? null,
+      error: industryIntradayResult?.error || null,
+      reason: intradayReason,
+      fallback: Boolean(industryIntradayResult?.fallback)
+    },
     liveRelativeChange,
     intradayChangePercent: intradayHistory ? indexQuoteChangePercent(industryQuote, history) : null,
     indicators, trendScore, rsiQuality, scoreFactors, score, riskFlags, trend: indexLevelTrend(indicators),
@@ -1979,9 +1996,12 @@ async function rankAllIndustries() {
         const name = String(row.lVal30 || row.lVal18AFC || 'شاخص صنعت');
         try {
           const code = String(row.insCode);
-          const payload = await api(`/Index/GetIndexB2History/${code}`);
+          const [payload, industryIntradayResult] = await Promise.all([
+            api(`/Index/GetIndexB2History/${code}`),
+            fetchIndexIntradayQuote(row, { referenceQuote: mainIntradayQuote, timeoutMs: 9000 })
+          ]);
           const history = normalizeIndexHistory(payload, code);
-          const scorecard = industryScorecard(row, history, marketHistory, mainIntradayQuote);
+          const scorecard = industryScorecard(row, history, marketHistory, mainIntradayQuote, industryIntradayResult);
           if (scorecard.ok) results.push(scorecard);
           else failures.push({ name, reason: scorecard.reason });
         } catch (error) {
@@ -2001,7 +2021,7 @@ async function rankAllIndustries() {
     results.forEach((item, index) => {
       const tr = document.createElement('tr');
       const intradayTime = item.intradayQuote
-        ? `${dateText(item.intradayQuote.date)} ${item.intradayQuote.time}` : 'تأیید نشد';
+        ? `${dateText(item.intradayQuote.date)} ${item.intradayQuote.time}` : 'دریافت/تأیید نشد';
       const values = [
         fa(index + 1, 0), `${item.name} (${item.row._marketFlow === 1 ? 'بورس' : 'فرابورس'})`,
         `${fa(item.ret20, 2)}٪`, `${fa(item.excess20, 2)}٪`,
@@ -2017,12 +2037,20 @@ async function rankAllIndustries() {
         if (cellIndex === 11) td.className = item.eligible ? 'green' : '';
         tr.appendChild(td);
       });
+      const diag = item.intradayDiagnostics || {};
+      const diagnosticText = item.intradayQuote
+        ? `فید معتبر از ${diag.source || 'منبع نامشخص'}${diag.fallback ? ' (مسیر جایگزین هم‌زمان)' : ''}`
+        : (diag.reason || diag.error || `فید معتبر نبود؛ ردیف خام ${diag.rawCount ?? 'نامشخص'}، ردیف معتبر ${diag.validCount ?? 0}`);
+      tr.title = `${diagnosticText} | برای مشاهده جزئیات تحلیل کلیک کنید`; 
       tr.addEventListener('click', () => analyzeIndustryIndex(item.row));
-      tr.title = 'برای مشاهده جزئیات تحلیل کلیک کنید';
       $('industryRankRows').appendChild(tr);
     });
     const latestDates = [...new Set(results.map(item => item.lastDate))];
-    $('industryRankMeta').textContent = `تاریخ مشترک کندل‌های کامل: ${latestDates.length === 1 ? dateText(latestDates[0]) : 'ناهمسان؛ در رتبه‌بندی باید احتیاط شود'} | بازده‌های ۲۰/۶۰ جلسه از تاریخچه کامل؛ RSI موقت و تغییر امروز فقط در صورت تأیید فید درون‌روزی | تحلیل موفق: ${fa(results.length,0)} از ${fa(rows.length,0)} | ناموفق/داده ناکافی: ${fa(failures.length,0)} | فقط تاریخچه حداقل ۲۰۱ جلسه، تاریخ مشترک کافی و داده غیرتکراری پذیرفته می‌شود؛ امتیاز ترکیبی رتبه‌ای از ۱۰۰ با وزن‌های برتری ۲۰جلسه ۲۵٪، برتری ۶۰جلسه ۲۵٪، قدرت نسبی ۲۰٪، روند ۲۰٪ و کیفیت RSI ده درصد است؛ در هر مؤلفه رتبه صدکی با رتبه میانگین برای مقادیر مساوی استفاده می‌شود. امتیاز معیار غربالگری آزمایشی است، نه احتمال سود.`;
+    const intradayOk = results.filter(item => item.intradayQuote).length;
+    const intradayFailed = results.length - intradayOk;
+    const intradayErrors = results.filter(item => !item.intradayQuote && (item.intradayDiagnostics?.reason || item.intradayDiagnostics?.error))
+      .slice(0, 4).map(item => `${item.name}: ${item.intradayDiagnostics.reason || item.intradayDiagnostics.error}`).join(' | ');
+    $('industryRankMeta').textContent = `فید درون‌روزی صنایع: معتبر ${fa(intradayOk,0)} از ${fa(results.length,0)} | ناموفق/تأییدنشده ${fa(intradayFailed,0)} | ${intradayErrors ? `نمونه علت‌ها: ${intradayErrors} | ` : ''}تاریخ مشترک کندل‌های کامل: ${latestDates.length === 1 ? dateText(latestDates[0]) : 'ناهمسان؛ در رتبه‌بندی باید احتیاط شود'} | بازده‌های ۲۰/۶۰ جلسه از تاریخچه کامل؛ RSI موقت و تغییر امروز فقط در صورت تأیید فید درون‌روزی | تحلیل موفق: ${fa(results.length,0)} از ${fa(rows.length,0)} | ناموفق/داده ناکافی: ${fa(failures.length,0)} | فقط تاریخچه حداقل ۲۰۱ جلسه، تاریخ مشترک کافی و داده غیرتکراری پذیرفته می‌شود؛ امتیاز ترکیبی رتبه‌ای از ۱۰۰ با وزن‌های برتری ۲۰جلسه ۲۵٪، برتری ۶۰جلسه ۲۵٪، قدرت نسبی ۲۰٪، روند ۲۰٪ و کیفیت RSI ده درصد است؛ در هر مؤلفه رتبه صدکی با رتبه میانگین برای مقادیر مساوی استفاده می‌شود. امتیاز معیار غربالگری آزمایشی است، نه احتمال سود.`;
     const eligible = results.filter(item => item.eligible);
     const top = eligible[0];
     if (top) {
