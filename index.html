@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.19</title>
+  <title>Smart Trader AI v6.2.20</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -213,7 +213,7 @@
     <div id="marketIndexMetrics" class="grid"></div>
     <h3>ساختار روند و قدرت نسبی بر اساس آخرین کندل کامل روزانه</h3>
     <div id="marketTrendMetrics" class="grid"></div>
-    <details class="subPanel" id="marketReversalAlertsPanel"><summary><strong>هشدار تغییر ساختار روند شاخص‌ها (نسخه آزمایشی)</strong></summary><p class="muted">فقط کندل‌های کامل روزانه؛ پیوت با دو جلسه تأخیر تأیید می‌شود. هشدار اولیه/تأییدشده بر اساس شکست آخرین حمایت یا مقاومت پیوتی است. این خروجی توصیه خریدوفروش یا احتمال سود نیست.</p><div id="marketReversalAlerts" class="grid"></div></details>
+    <details class="subPanel" id="marketReversalAlertsPanel"><summary><strong>هشدار تغییر ساختار روند شاخص‌ها (نسخه آزمایشی)</strong></summary><p class="muted">این بخش فقط هشدار ساختاری مبتنی بر کندل‌های کامل روزانه است؛ تأیید snapshot فید به‌معنای تأیید هشدار روند نیست. پیوت با دو جلسه تأخیر تأیید می‌شود. هشدار اولیه/تأییدشده باید همراه سطح شکست و شواهد ساختاری باشد؛ این خروجی توصیه خریدوفروش یا احتمال سود نیست.</p><div id="marketReversalAlerts" class="grid"></div></details>
     <h3>ارزیابی موقت درون‌روزی بر اساس آخرین رویداد شاخص</h3>
     <div id="marketIntradayTrendMetrics" class="grid"></div>
     <canvas id="marketComparisonChart" aria-label="مقایسه عملکرد نرمال‌شده شاخص کل و شاخص هم‌وزن"></canvas>
@@ -358,7 +358,7 @@
 
     <section class="card">
       <h2>۱۱. الگوهای کندل‌استیک</h2>
-      <p class="muted">الگوها بر اساس OHLC کندل‌های کامل روزانه TSETMC شناسایی می‌شوند. نام الگو به‌تنهایی سیگنال خرید/فروش نیست؛ روند قبل از الگو، محل قیمت، کندل تأیید بعدی و شواهد حجم/اندیکاتورها جداگانه گزارش می‌شوند. الگوی آخرین کندل تا بسته‌شدن و تشکیل کندل بعدی در وضعیت انتظار می‌ماند.</p>
+      <p class="muted">الگوها بر اساس OHLC کندل‌های کامل روزانه TSETMC شناسایی می‌شوند. پس از تشکیل الگو، حداکثر سه کندل کامل بعدی برای تأیید، ابطال یا انقضا بررسی می‌شوند؛ الگوی آخرین کندل تا دریافت داده بعدی در انتظار می‌ماند. نام الگو به‌تنهایی سیگنال خرید/فروش نیست.</p>
       <div id="candleStatus" class="status">در انتظار تحلیل کندل‌ها</div>
       <div id="candleResults"></div>
     </section>
@@ -415,7 +415,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.19 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ موتور اولیه هشدار ساختار روند با پیوت‌های تأییدشده افزوده شد</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.20 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ موتور اولیه هشدار ساختار روند با پیوت‌های تأییدشده افزوده شد</small></p>
 </main>
 
 <script>
@@ -1148,26 +1148,31 @@ function analyzeMarketStructureAlert(history, label) {
   const belowMa200 = ma200 !== null && close < ma200;
   const aboveMa50 = ma50 !== null && close > ma50;
   const aboveMa200 = ma200 !== null && close > ma200;
-  let status = 'بدون هشدار ساختاری';
+  let status = 'بدون هشدار تغییر ساختار';
   let direction = 'neutral';
+  let triggerLevel = null;
+  let invalidationLevel = null;
+  let confirmedAt = null;
   const evidence = [];
   if (belowSupport) {
-    direction = 'bearish'; evidence.push(`شکست آخرین کف پیوتی ${fa(support.value, 0)}`);
+    direction = 'bearish'; triggerLevel = support.value; invalidationLevel = resistance?.value ?? null; evidence.push(`شکست آخرین کف پیوتی ${fa(support.value, 0)}`);
     if (belowMa50) evidence.push('قیمت زیر MA50');
     if (belowMa200) evidence.push('قیمت زیر MA200');
     status = belowSupportTwice ? 'هشدار تأییدشده نزولی' : 'هشدار اولیه نزولی';
-    if (belowSupportTwice) evidence.push('دو بسته‌شدن متوالی زیر حمایت');
+    if (belowSupportTwice) { evidence.push('دو بسته‌شدن متوالی زیر حمایت'); confirmedAt = rows[last].dEven; }
   } else if (aboveResistance) {
-    direction = 'bullish'; evidence.push(`عبور از آخرین سقف پیوتی ${fa(resistance.value, 0)}`);
+    direction = 'bullish'; triggerLevel = resistance.value; invalidationLevel = support?.value ?? null; evidence.push(`عبور از آخرین سقف پیوتی ${fa(resistance.value, 0)}`);
     if (aboveMa50) evidence.push('قیمت بالای MA50');
     if (aboveMa200) evidence.push('قیمت بالای MA200');
     status = aboveResistanceTwice ? 'هشدار تأییدشده صعودی' : 'هشدار اولیه صعودی';
-    if (aboveResistanceTwice) evidence.push('دو بسته‌شدن متوالی بالای مقاومت');
+    if (aboveResistanceTwice) { evidence.push('دو بسته‌شدن متوالی بالای مقاومت'); confirmedAt = rows[last].dEven; }
   } else {
     evidence.push('شکست تأییدشده‌ای در آخرین حمایت/مقاومت پیوتی مشاهده نشد.');
   }
   return {
-    label, status, direction, date: rows[last].dEven,
+    label, status, direction, date: rows[last].dEven, confirmedAt, triggerLevel, invalidationLevel,
+    triggerPivotDate: direction === 'bearish' ? support?.date ?? null : direction === 'bullish' ? resistance?.date ?? null : null,
+    triggerPivotConfirmedDate: direction === 'bearish' ? support?.confirmedDate ?? null : direction === 'bullish' ? resistance?.confirmedDate ?? null : null,
     detail: evidence.join('؛ '), pivots: pivots.length,
     support: support ? { value: support.value, date: support.date, confirmedDate: support.confirmedDate } : null,
     resistance: resistance ? { value: resistance.value, date: resistance.date, confirmedDate: resistance.confirmedDate } : null,
@@ -1192,7 +1197,11 @@ function renderMarketReversalAlerts(mainHistory, equalHistory) {
     const levels = document.createElement('small'); levels.className = 'muted';
     const supportText = result.support ? `حمایت پیوتی: ${fa(result.support.value, 0)} (وقوع ${dateText(result.support.date)}؛ تأیید ${dateText(result.support.confirmedDate)})` : 'حمایت پیوتی: داده ناکافی';
     const resistanceText = result.resistance ? `مقاومت پیوتی: ${fa(result.resistance.value, 0)} (وقوع ${dateText(result.resistance.date)}؛ تأیید ${dateText(result.resistance.confirmedDate)})` : 'مقاومت پیوتی: داده ناکافی';
-    levels.textContent = `${supportText} | ${resistanceText} | پیوت‌های تأییدشده: ${fa(result.pivots, 0)}`;
+    const triggerText = result.triggerLevel ? `سطح شکست: ${fa(result.triggerLevel,0)}` : 'سطح شکست: ندارد';
+    const invalidationText = result.invalidationLevel ? `سطح ابطال سناریو: ${fa(result.invalidationLevel,0)}` : 'سطح ابطال: هنوز تعریف‌پذیر نیست';
+    const confirmationText = result.confirmedAt ? `تاریخ تأیید هشدار: ${dateText(result.confirmedAt)}` : 'تاریخ تأیید هشدار: ندارد';
+    const pivotText = result.triggerPivotDate ? `پیوت مبنا: ${dateText(result.triggerPivotDate)}؛ قابل‌شناسایی از ${dateText(result.triggerPivotConfirmedDate)}` : 'پیوت مبنا: ندارد';
+    levels.textContent = `${supportText} | ${resistanceText} | ${triggerText} | ${invalidationText} | ${pivotText} | ${confirmationText} | پیوت‌های تأییدشده: ${fa(result.pivots, 0)}`;
     card.append(title, date, detail, levels);
     return card;
   }));
@@ -4218,17 +4227,39 @@ function detectCandlestickPatterns(data, indicators) {
   if (!Array.isArray(data) || data.length < 15) return out;
   const candles = data.map(candleMetrics);
   const add = (index, name, bias, reason, confirmationRule) => {
-    const next = candles[index + 1];
     const current = candles[index];
-    let confirmation = 'در انتظار کندل بعدی';
-    if (next) {
-      const ok = bias === 'bullish' ? next.close > current.high : bias === 'bearish' ? next.close < current.low : false;
-      const rejected = bias === 'bullish' ? next.close < current.low : bias === 'bearish' ? next.close > current.high : false;
-      confirmation = ok ? 'تأییدشده با شکست محدوده کندل الگو' : rejected ? 'ابطال‌شده با شکست خلاف جهت' : 'هنوز تأیید نشده';
+    const horizon = 3; // evaluate only completed candles after the pattern
+    let confirmation = 'در انتظار کندل تأیید';
+    let confirmationStatus = 'pending';
+    let confirmationIndex = null;
+    const lastCheck = Math.min(data.length - 1, index + horizon);
+    for (let j = index + 1; j <= lastCheck; j += 1) {
+      const next = candles[j];
+      if (!next) continue;
+      const upBreak = next.close > current.high;
+      const downBreak = next.close < current.low;
+      let ok = false, rejected = false;
+      if (bias === 'bullish') { ok = upBreak; rejected = downBreak; }
+      else if (bias === 'bearish') { ok = downBreak; rejected = upBreak; }
+      else { ok = upBreak || downBreak; }
+      if (ok || rejected) {
+        confirmationStatus = ok ? 'confirmed' : 'invalidated';
+        confirmationIndex = j;
+        confirmation = ok
+          ? (bias === 'neutral' ? (upBreak ? 'تأیید جهت صعودی با شکست سقف الگوی خنثی' : 'تأیید جهت نزولی با شکست کف الگوی خنثی') : 'تأییدشده با شکست محدوده کندل الگو')
+          : 'ابطال‌شده با شکست خلاف جهت';
+        break;
+      }
+    }
+    if (confirmationStatus === 'pending' && data.length - 1 >= index + horizon) {
+      confirmationStatus = 'expired';
+      confirmation = `منقضی‌شده؛ طی ${horizon} کندل کامل بعدی تأیید یا ابطال نشد`;
     }
     const avgVol = average(data.slice(Math.max(0, index - 20), index).map((r) => number(r.qTotTran5J)));
     const volumeRatio = avgVol > 0 ? current.volume / avgVol : null;
-    out.push({ index, name, bias, reason, confirmation, confirmationRule, volumeRatio, latest: index === data.length - 1 });
+    out.push({ index, name, bias, reason, confirmation, confirmationStatus, confirmationIndex,
+      confirmationDate: confirmationIndex === null ? null : data[confirmationIndex].dEven,
+      confirmationRule, volumeRatio, latest: index === data.length - 1, horizon });
   };
   for (let i = 2; i < data.length; i += 1) {
     const c = candles[i], p = candles[i - 1], pp = candles[i - 2];
@@ -4300,11 +4331,14 @@ function renderCandlestickResults(signals, indicators) {
     const support = Math.min(...lookback.map(r => number(r.priceMin)).filter(v => v > 0));
     const resistance = Math.max(...lookback.map(r => number(r.priceMax)).filter(v => v > 0));
     const location = support > 0 && resistance > 0 ? `حمایت/مقاومت تقریبی ۲۰ جلسه‌ای: ${fa(support,0)} / ${fa(resistance,0)} ریال` : 'حمایت/مقاومت: ناموجود';
-    detail.textContent = `${item.reason} ${item.confirmation} | ${vol} | ${momentum} | ${location} | ${item.confirmationRule}`;
+    detail.textContent = `${item.reason} ${item.confirmation}${item.confirmationDate ? ` (${dateText(item.confirmationDate)})` : ''} | وضعیت: ${item.confirmationStatus} | افق ارزیابی: ${fa(item.horizon,0)} کندل کامل | ${vol} | ${momentum} | ${location} | قاعده: ${item.confirmationRule}`;
     box.append(title, detail); host.appendChild(box);
   });
-  const confirmed = signals.filter(x => x.confirmation.startsWith('تأییدشده')).length;
-  setStatus('candleStatus', `الگوهای اخیر: ${fa(signals.length,0)} | تأییدشده با کندل بعد: ${fa(confirmed,0)}. این شمارش، احتمال موفقیت یا سیگنال معامله نیست.`, confirmed ? 'success' : 'warning');
+  const confirmed = signals.filter(x => x.confirmationStatus === 'confirmed').length;
+  const invalidated = signals.filter(x => x.confirmationStatus === 'invalidated').length;
+  const expired = signals.filter(x => x.confirmationStatus === 'expired').length;
+  const pending = signals.filter(x => x.confirmationStatus === 'pending').length;
+  setStatus('candleStatus', `الگوهای اخیر: ${fa(signals.length,0)} | تأیید: ${fa(confirmed,0)} | ابطال: ${fa(invalidated,0)} | منقضی: ${fa(expired,0)} | در انتظار: ${fa(pending,0)}. افق ارزیابی ۳ کندل کامل؛ این شمارش احتمال موفقیت یا سیگنال معامله نیست.`, confirmed ? 'success' : 'warning');
 }
 
 function analyzeElliottStructure(data) {
@@ -4325,9 +4359,9 @@ function analyzeElliottStructure(data) {
     const rule2 = bullish ? vals[2] > vals[0] : vals[2] < vals[0];
     const rule3 = legs[2] >= Math.min(legs[0], legs[4]);
     const overlap = bullish ? Math.max(0, vals[1] - vals[4]) : Math.max(0, vals[4] - vals[1]);
-    const overlapTolerance = Math.max(0, number(seq[4].atr) * 0.15);
-    const rule4 = overlap <= overlapTolerance;
-    const slightOverlap = overlap > 0 && rule4;
+    // No diagonal-wave model is implemented; any wave-4/wave-1 overlap is rejected.
+    const rule4 = overlap <= 0;
+    const slightOverlap = false;
     const direction = bullish ? vals[5] > vals[3] : vals[5] < vals[3];
     const violations = [];
     if (!rule2) violations.push('موج ۲ از مبدأ موج ۱ عبور کرده است.');
@@ -4353,7 +4387,10 @@ function analyzeElliottStructure(data) {
     const falling = tail[0].type==='low' && tail[1].type==='high' && tail[2].type==='low' && tail[3].type==='high';
     if (rising || falling) correction = { direction:rising?'اصلاح نزولی ABC':'اصلاح صعودی ABC', seq:tail, valid:false, score:35, type:'correction', violations:['برای تأیید ABC، ساختار داخلی ریزموج‌ها و جایگاه آن در درجه بالاتر لازم است.'], invalidation:tail[0].value };
   }
-  return { status:main?.valid?'شمارش ایمپالس قاعده‌مند پیدا شد':main?'شمارش‌های ایمپالس فعلی دست‌کم یک قانون را نقض می‌کنند':'نامشخص', reason:main?'قواعد سه‌گانه ایمپالس روی پیوت‌های شناسایی‌شده کنترل شدند؛ رتبه‌بندی هندسی، احتمال موفقیت نیست.':'در پیوت‌های اخیر توالی کامل ۵ موجی قابل‌دفاع پیدا نشد.', candidates:candidates.slice(0,3), correction, pivots };
+  const validCandidates = candidates.filter(x => x.valid).sort((a,b) => b.endIndex-a.endIndex || b.score-a.score);
+  const invalidCandidates = candidates.filter(x => !x.valid).sort((a,b) => b.endIndex-a.endIndex);
+  const mainValid = validCandidates[0] || null;
+  return { status:mainValid?'شمارش ایمپالس قاعده‌مند پیدا شد':'نامشخص', reason:mainValid?'فقط شمارش‌های عبورکرده از قواعد سخت در فهرست اصلی قرار می‌گیرند؛ امتیاز هندسی احتمال موفقیت نیست.': 'هیچ شمارش ایمپالس معتبری پیدا نشد؛ سناریوهای ناقض قواعد فقط در بخش تشخیصی نمایش داده می‌شوند.', candidates:validCandidates.slice(0,3), diagnostics:invalidCandidates.slice(0,5), correction, pivots };
 }
 
 function renderElliottResults(result) {
@@ -4369,9 +4406,15 @@ function renderElliottResults(result) {
     detail.textContent = `بازه: ${dates} | نقاط: ${levels} | امتیاز تطابق هندسی: ${fa(item.score,0)} از ۱۰۰ (احتمال سود نیست) | سطح ابطال ساختار: ${fa(item.invalidation,0)} ریال. ${item.violations.length ? 'موارد حل‌نشده/نقض: '+item.violations.join(' ') : 'قواعد پایه موج ۲، موج ۳ و هم‌پوشانی موج ۴ نقض نشده‌اند.'}`;
     box.append(title,detail); host.appendChild(box);
   };
-  if (result.candidates.length) result.candidates.forEach((x,i)=>add(i===0?'شمارش اصلی':`شمارش جایگزین ${i}`,x,i>0));
-  if (result.correction) add('سناریوی جایگزین اصلاحی',result.correction,true);
-  if (!result.candidates.length && !result.correction) { const p=document.createElement('p'); p.className='muted'; p.textContent='فعلاً شمارش معتبر یا جایگزین قابل‌نمایشی وجود ندارد؛ از تحمیل موج‌شماری خودداری شد.'; host.appendChild(p); }
+  if (result.candidates.length) result.candidates.forEach((x,i)=>add(i===0?'شمارش اصلی':`شمارش جایگزین معتبر ${i}`,x,i>0));
+  if (result.correction) add('فرضیه اصلاحی؛ نیازمند تأیید ساختار داخلی',result.correction,true);
+  if (result.diagnostics?.length) {
+    const diag=document.createElement('div'); diag.className='signalGroup signalNeutral';
+    const heading=document.createElement('strong'); heading.textContent='تشخیص‌های ردشده (شمارش معتبر محسوب نمی‌شوند)'; diag.appendChild(heading);
+    result.diagnostics.forEach((x)=>{ const line=document.createElement('div'); line.className='signalMeta'; line.textContent=`${x.direction}: ${x.violations.join(' ')}`; diag.appendChild(line); });
+    host.appendChild(diag);
+  }
+  if (!result.candidates.length && !result.correction) { const p=document.createElement('p'); p.className='muted'; p.textContent='شمارش ایمپالس معتبر پیدا نشد؛ موج‌شماری به‌زور انجام نمی‌شود. تشخیص‌های ناقض قواعد در صورت وجود، جداگانه گزارش شده‌اند.'; host.appendChild(p); }
   const note=document.createElement('p'); note.className='muted'; note.textContent='محدودیت این نسخه: تشخیص پیوت از پنجره دو جلسه‌ای و آستانه ATR استفاده می‌کند؛ شمارش هفتگی/درجه بالاتر، موج‌های مورب و اصلاحات پیچیده هنوز به‌صورت کامل مدل نشده‌اند. نقاط پیوت با تأخیر تأیید می‌شوند و تاریخ پیوت با تاریخ قابل‌شناسایی‌شدن آن یکی نیست.'; host.appendChild(note);
 }
 
