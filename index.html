@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.21</title>
+  <title>Smart Trader AI v6.2.22</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -179,6 +179,9 @@
     .market-history-controls input { margin:0; }
     .market-history-controls button { margin:0; }
     .market-history-note { color:#aab8ca; font-size:12px; }
+    .market-component-source { display:block; margin-top:5px; color:#9fb0c5; font-size:11px; line-height:1.7; }
+    .market-risk-caution { border-right:3px solid #e8b64b; }
+    .market-risk-neutral { border-right:3px solid #71839a; }
     @media (max-width: 700px) {
       .market-gauge-layout { grid-template-columns:1fr; }
       .market-history-controls { grid-template-columns:1fr; }
@@ -257,6 +260,7 @@
           <div id="marketCompositeScore" class="market-gauge-score">--</div>
           <div id="marketCompositeLabel" class="market-gauge-label">پس از دریافت داده محاسبه می‌شود</div>
           <small id="marketCompositeCoverage" class="muted">مدل آزمایشی؛ نه احتمال سود و نه سیگنال معامله</small>
+          <div id="marketCompositeRisk" class="status warning" aria-live="polite">ریسک کشیدگی مومنتوم پس از دریافت داده روزانه جداگانه ارزیابی می‌شود.</div>
         </div>
         <div>
           <h3>اجزای امتیاز و وزن مؤثر</h3>
@@ -488,7 +492,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.21 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ چراغ‌های وضعیت بازار، نشانگر ترکیبی شفاف و بازسازی تاریخی شاخص‌ها افزوده شد</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.22 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ اعتبارسنجی نهایی‌بودن کندل، تفکیک قدرت بازار از کشیدگی مومنتوم و ثبت زمان/منبع مؤلفه‌ها اصلاح شد</small></p>
 </main>
 
 <script>
@@ -1285,28 +1289,168 @@ function renderMarketReversalAlerts(mainHistory, equalHistory) {
   return results;
 }
 
+function tehranDateTimeText(value = new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return 'زمان نامشخص';
+  return new Intl.DateTimeFormat('fa-IR', {
+    timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  }).format(date);
+}
+
+function currentTehranEquityPhase() {
+  const parts = tehranClockParts();
+  const date = `${parts.year}${parts.month}${parts.day}`;
+  const time = `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}:${String(parts.second).padStart(2, '0')}`;
+  return getEquitySessionPhase(date, time);
+}
+
+function indexHistoryCloseMatchesQuote(historyRow, quote) {
+  const close = number(historyRow?.pClosing);
+  const level = number(quote?.level);
+  if (!(close > 0) || !(level > 0)) return false;
+  // Index history and snapshot should identify the same end-of-day level;
+  // tolerate only small representation/rounding differences.
+  const tolerance = Math.max(1, Math.abs(close) * 1e-7);
+  return Math.abs(close - level) <= tolerance;
+}
+
+function resolveCompletedIndexHistory(history, quote, label, context = {}) {
+  const rows = Array.isArray(history) ? history.slice().sort((a, b) => Number(a.dEven) - Number(b.dEven)) : [];
+  if (!rows.length) {
+    return { rows: [], state: 'unavailable', currentDateVerified: false, label: 'تاریخچه ناموجود', detail: `${label}: تاریخچه روزانه قابل استفاده دریافت نشد.` };
+  }
+  const last = rows[rows.length - 1];
+  const today = context.today || tehranTodayGregorian();
+  const lastDate = String(last.dEven || '');
+  if (lastDate !== today) {
+    return {
+      rows, state: 'previous-session', currentDateVerified: false, completeDate: lastDate,
+      label: 'آخرین کندل موجود مربوط به جلسه گذشته',
+      detail: `${label}: آخرین تاریخ تاریخچه ${dateText(lastDate)} است؛ این تاریخ از روز جاری قدیمی‌تر است و به‌عنوان آخرین جلسه کاملِ موجود استفاده شد.`
+    };
+  }
+
+  const quoteIsToday = Boolean(quote && quote.date === today && isTodayIndexQuote(quote));
+  const quotePhase = quoteIsToday ? getEquitySessionPhase(quote.date, quote.time) : 'unknown';
+  if (quoteIsToday && quotePhase === 'after-close') {
+    if (indexHistoryCloseMatchesQuote(last, quote)) {
+      return {
+        rows, state: 'verified-after-close', currentDateVerified: true, completeDate: lastDate,
+        label: 'کندل امروز تأییدشده پس از بازار',
+        detail: `${label}: تاریخچه روزانه ${dateText(lastDate)} با snapshot پس از پایان معاملات در ${quote.time} هم‌خوان است؛ کندل امروز برای محاسبات روزانه قابل استفاده است.`
+      };
+    }
+    return {
+      rows: rows.filter((row) => String(row.dEven) < today), state: 'unverified-after-close', currentDateVerified: false,
+      completeDate: rows.length > 1 ? String(rows[rows.length - 2].dEven) : null,
+      label: 'کندل امروز تأیید نشد',
+      detail: `${label}: snapshot پس از بازار با مقدار پایانی تاریخچه امروز تطبیق نکرد؛ کندل امروز از محاسبات نهایی کنار گذاشته شد تا داده ناسازگار وارد تحلیل نشود.`
+    };
+  }
+
+  if (quoteIsToday && quotePhase === 'trading') {
+    return {
+      rows: rows.filter((row) => String(row.dEven) < today), state: 'forming', currentDateVerified: false,
+      completeDate: rows.length > 1 ? String(rows[rows.length - 2].dEven) : null,
+      label: 'کندل امروز در حال تشکیل است',
+      detail: `${label}: رویداد فعلی در ساعات معامله ثبت شده؛ ردیف امروز از تاریخچه نهایی حذف شد و فقط در برآورد درون‌روزی استفاده می‌شود.`
+    };
+  }
+
+  const nowPhase = context.nowPhase || currentTehranEquityPhase();
+  const reason = nowPhase === 'after-close'
+    ? 'پس از پایان بازار snapshot هم‌خوانی برای تأیید کندل امروز در دسترس نیست.'
+    : nowPhase === 'trading'
+      ? 'بازار در حال معامله است و داده‌ای برای تأیید نهایی ردیف امروز وجود ندارد.'
+      : 'ردیف تاریخ امروز بدون snapshot معتبرِ هم‌تاریخ و هم‌خوان قابل تأیید نیست.';
+  return {
+    rows: rows.filter((row) => String(row.dEven) < today), state: 'unverified-current-date', currentDateVerified: false,
+    completeDate: rows.length > 1 ? String(rows[rows.length - 2].dEven) : null,
+    label: 'کندل امروز تأییدنشده و کنار گذاشته شد',
+    detail: `${label}: ${reason} برای جلوگیری از ورود ناخواسته کندل ناقص به میانگین‌ها و هشدارها، ردیف امروز از محاسبات روزانه حذف شد.`
+  };
+}
+
+function metricWithSource(title, value, detail, source) {
+  const box = document.createElement('div');
+  box.className = 'metric';
+  const caption = document.createElement('small');
+  caption.textContent = title;
+  const result = document.createElement('strong');
+  result.textContent = value;
+  const detailNode = document.createElement('div');
+  detailNode.textContent = detail || '';
+  const sourceNode = document.createElement('small');
+  sourceNode.className = 'market-component-source';
+  sourceNode.textContent = source || 'منبع/زمان: نامشخص';
+  box.append(caption, result, detailNode, sourceNode);
+  return box;
+}
+
+function marketMomentumRisk(indexResult) {
+  const items = [
+    { label: 'شاخص کل', value: indexResult?.mainIndicators?.rsi ?? indexResult?.mainDailyIndicators?.rsi },
+    { label: 'شاخص هم‌وزن', value: indexResult?.equalIndicators?.rsi ?? indexResult?.equalDailyIndicators?.rsi }
+  ].filter((item) => item.value !== null && item.value !== undefined && Number.isFinite(Number(item.value)));
+  if (!items.length) return { type: 'warning', text: 'ریسک کشیدگی مومنتوم: داده RSI معتبر در دسترس نیست؛ سطح ریسک از این مؤلفه قابل ارزیابی نیست.' };
+  const veryHigh = items.filter((item) => Number(item.value) >= 90);
+  const high = items.filter((item) => Number(item.value) >= 80 && Number(item.value) < 90);
+  const overbought = items.filter((item) => Number(item.value) >= 70 && Number(item.value) < 80);
+  const describe = (group) => group.map((item) => `${item.label} RSI=${fa(item.value, 1)}`).join('؛ ');
+  let level = 'بالا';
+  let evidence = '';
+  const cautionValues = items.filter((item) => Number(item.value) >= 70);
+  if (veryHigh.length) { level = 'بسیار بالا'; evidence = describe(cautionValues); }
+  else if (high.length) { level = 'بالا'; evidence = describe(cautionValues); }
+  else if (overbought.length) { level = 'افزایش‌یافته'; evidence = describe(cautionValues); }
+  else return { type: 'success', text: `هشدار کشیدگی RSI صادر نشد؛ مقادیر بررسی‌شده زیر ۷۰ هستند (${describe(items)}). این موضوع به‌تنهایی به معنی کم‌ریسک بودن بازار نیست.` };
+  const others = items.filter((item) => Number(item.value) < 70);
+  return {
+    type: 'warning',
+    text: `ریسک تعقیب قیمت / کشیدگی مومنتوم: ${level}. ${evidence}${others.length ? `؛ ${describe(others)} زیر آستانه ۷۰` : ''}. این هشدار جدا از امتیاز قدرت و مشارکت بازار است؛ به‌تنهایی سیگنال فروش یا پیش‌بینی برگشت نیست.`
+  };
+}
+
 function renderMarketIndexData(mainRow, equalRow, mainHistory, equalHistory, mainQuote, equalQuote) {
-  renderMarketReversalAlerts(mainHistory, equalHistory);
-  const mainDailyIndicators = calculateIndicators(mainHistory);
-  const equalDailyIndicators = calculateIndicators(equalHistory);
-  const mainLastHistory = mainHistory[mainHistory.length - 1];
-  const equalLastHistory = equalHistory[equalHistory.length - 1];
-  const mainIntradayHistory = buildIntradayIndexHistory(mainHistory, mainQuote);
-  const equalIntradayHistory = buildIntradayIndexHistory(equalHistory, equalQuote);
+  const mainDailyState = resolveCompletedIndexHistory(mainHistory, mainQuote, 'شاخص کل');
+  const equalDailyState = resolveCompletedIndexHistory(equalHistory, equalQuote, 'شاخص هم‌وزن');
+  const completeMainHistory = mainDailyState.rows;
+  const completeEqualHistory = equalDailyState.rows;
+  if (completeMainHistory.length < 20 || completeEqualHistory.length < 20) {
+    throw new Error('پس از کنار گذاشتن کندل روز جاریِ تأییدنشده، تاریخچه کامل شاخص برای محاسبه تکنیکال کافی نیست.');
+  }
+  renderMarketReversalAlerts(completeMainHistory, completeEqualHistory);
+  const mainDailyIndicators = calculateIndicators(completeMainHistory);
+  const equalDailyIndicators = calculateIndicators(completeEqualHistory);
+  const mainLastHistory = completeMainHistory[completeMainHistory.length - 1];
+  const equalLastHistory = completeEqualHistory[completeEqualHistory.length - 1];
+  const mainIntradayHistory = mainQuote && getEquitySessionPhase(mainQuote.date, mainQuote.time) === 'trading'
+    && mainQuote.date === tehranTodayGregorian() ? buildIntradayIndexHistory(completeMainHistory, mainQuote) : null;
+  const equalIntradayHistory = equalQuote && getEquitySessionPhase(equalQuote.date, equalQuote.time) === 'trading'
+    && equalQuote.date === tehranTodayGregorian() ? buildIntradayIndexHistory(completeEqualHistory, equalQuote) : null;
   const mainIntradayIndicators = mainIntradayHistory ? calculateIndicators(mainIntradayHistory) : null;
   const equalIntradayIndicators = equalIntradayHistory ? calculateIndicators(equalIntradayHistory) : null;
-  const sameIntradaySession = Boolean(mainIntradayIndicators && equalIntradayIndicators && mainQuote.date === equalQuote.date);
+  const mainQuoteSeconds = timeToSeconds(mainQuote?.time);
+  const equalQuoteSeconds = timeToSeconds(equalQuote?.time);
+  const sameQuoteSession = Boolean(mainQuote && equalQuote && mainQuote.date === equalQuote.date
+    && isTodayIndexQuote(mainQuote) && isTodayIndexQuote(equalQuote)
+    && mainQuoteSeconds !== null && equalQuoteSeconds !== null
+    && Math.abs(mainQuoteSeconds - equalQuoteSeconds) <= 300);
+  const sameTradingSession = Boolean(sameQuoteSession && mainIntradayIndicators && equalIntradayIndicators);
 
-  const mainCurrent = mainIntradayHistory ? mainQuote.level : mainLastHistory.pClosing;
-  const equalCurrent = equalIntradayHistory ? equalQuote.level : equalLastHistory.pClosing;
-  const mainChange = mainIntradayHistory
-    ? indexQuoteChangePercent(mainQuote, mainHistory)
-    : indexReturnPercent(mainHistory, 1);
-  const equalChange = equalIntradayHistory
-    ? indexQuoteChangePercent(equalQuote, equalHistory)
-    : indexReturnPercent(equalHistory, 1);
-  const mainValueLabel = mainIntradayHistory ? 'درون‌روزی' : `کندل کامل ${dateText(mainLastHistory.dEven)}`;
-  const equalValueLabel = equalIntradayHistory ? 'درون‌روزی' : `کندل کامل ${dateText(equalLastHistory.dEven)}`;
+  const mainQuoteToday = Boolean(mainQuote && mainQuote.date === tehranTodayGregorian() && isTodayIndexQuote(mainQuote));
+  const equalQuoteToday = Boolean(equalQuote && equalQuote.date === tehranTodayGregorian() && isTodayIndexQuote(equalQuote));
+  const mainCurrent = mainQuoteToday ? mainQuote.level : mainLastHistory.pClosing;
+  const equalCurrent = equalQuoteToday ? equalQuote.level : equalLastHistory.pClosing;
+  const mainChange = mainQuoteToday
+    ? indexQuoteChangePercent(mainQuote, completeMainHistory)
+    : indexReturnPercent(completeMainHistory, 1);
+  const equalChange = equalQuoteToday
+    ? indexQuoteChangePercent(equalQuote, completeEqualHistory)
+    : indexReturnPercent(completeEqualHistory, 1);
+  const mainValueLabel = mainIntradayHistory ? 'برآورد درون‌روزی' : mainDailyState.currentDateVerified ? `کندل کامل ${dateText(mainLastHistory.dEven)}` : mainQuoteToday ? 'snapshot پس از بازار / بدون RSI نهایی' : `آخرین کندل کامل ${dateText(mainLastHistory.dEven)}`;
+  const equalValueLabel = equalIntradayHistory ? 'برآورد درون‌روزی' : equalDailyState.currentDateVerified ? `کندل کامل ${dateText(equalLastHistory.dEven)}` : equalQuoteToday ? 'snapshot پس از بازار / بدون RSI نهایی' : `آخرین کندل کامل ${dateText(equalLastHistory.dEven)}`;
 
   $('marketIndexMetrics').replaceChildren(
     metric(`شاخص کل (${mainValueLabel})`, fa(mainCurrent, 2), 'واحد'),
@@ -1324,23 +1468,25 @@ function renderMarketIndexData(mainRow, equalRow, mainHistory, equalHistory, mai
     metric('RSI شاخص هم‌وزن (روزانه نهایی)', equalDailyIndicators.rsi === null ? 'داده ناکافی' : fa(equalDailyIndicators.rsi, 2))
   );
 
+  const mainQuotePhase = mainQuoteToday ? getEquitySessionPhase(mainQuote.date, mainQuote.time) : 'unknown';
+  const equalQuotePhase = equalQuoteToday ? getEquitySessionPhase(equalQuote.date, equalQuote.time) : 'unknown';
   const mainProvisionalText = mainIntradayIndicators
-    ? `${indexLevelTrend(mainIntradayIndicators)} | RSI ${mainIntradayIndicators.rsi === null ? 'نامشخص' : fa(mainIntradayIndicators.rsi, 2)}`
-    : indexQuoteEventText(mainQuote);
+    ? `${indexLevelTrend(mainIntradayIndicators)} | RSI موقت ${mainIntradayIndicators.rsi === null ? 'نامشخص' : fa(mainIntradayIndicators.rsi, 2)}`
+    : mainQuoteToday ? `${indexQuoteEventText(mainQuote)} | ${mainQuotePhase === 'after-close' ? `snapshot پس از بازار؛ وضعیت روزانه: ${mainDailyState.label}؛ روند و RSI از کندل کامل ${dateText(mainLastHistory.dEven)} محاسبه شده‌اند` : `فید امروز دریافت شد؛ محاسبه RSI موقت ممکن نشد؛ مبنای نهایی ${dateText(mainLastHistory.dEven)}`}` : indexQuoteEventText(mainQuote);
   const equalProvisionalText = equalIntradayIndicators
-    ? `${indexLevelTrend(equalIntradayIndicators)} | RSI ${equalIntradayIndicators.rsi === null ? 'نامشخص' : fa(equalIntradayIndicators.rsi, 2)}`
-    : indexQuoteEventText(equalQuote);
-  if (sameIntradaySession) {
+    ? `${indexLevelTrend(equalIntradayIndicators)} | RSI موقت ${equalIntradayIndicators.rsi === null ? 'نامشخص' : fa(equalIntradayIndicators.rsi, 2)}`
+    : equalQuoteToday ? `${indexQuoteEventText(equalQuote)} | ${equalQuotePhase === 'after-close' ? `snapshot پس از بازار؛ وضعیت روزانه: ${equalDailyState.label}؛ روند و RSI از کندل کامل ${dateText(equalLastHistory.dEven)} محاسبه شده‌اند` : `فید امروز دریافت شد؛ محاسبه RSI موقت ممکن نشد؛ مبنای نهایی ${dateText(equalLastHistory.dEven)}`}` : indexQuoteEventText(equalQuote);
+  if (sameQuoteSession) {
     const mainIntradayChange = indexQuoteChangePercent(mainQuote, mainHistory);
     const equalIntradayChange = indexQuoteChangePercent(equalQuote, equalHistory);
     const relativeToday = mainIntradayChange === null || equalIntradayChange === null
       ? null : equalIntradayChange - mainIntradayChange;
     $('marketIntradayTrendMetrics').replaceChildren(
-      metric('وضعیت تحلیل هم‌زمان درون‌روزی', `هر دو شاخص دارای رویداد تأییدشده در ${dateText(mainQuote.date)} هستند.`),
+      metric('وضعیت snapshot هم‌جلسه دو شاخص', `هر دو شاخص دارای snapshot هم‌تاریخ ${dateText(mainQuote.date)} هستند؛ زمان رویداد کل ${mainQuote.time} و هم‌وزن ${equalQuote.time}.`),
       metric('روند و RSI موقت شاخص کل', mainProvisionalText),
       metric('روند و RSI موقت شاخص هم‌وزن', equalProvisionalText),
       metric('برتری تغییر امروز هم‌وزن نسبت به کل', formatPercent(relativeToday)),
-      metric('مبنای نهایی روزانه', `کندل‌های کامل تا ${dateText(mainLastHistory.dEven)} و ${dateText(equalLastHistory.dEven)}`)
+      metric('وضعیت کندل نهایی', `کل: ${mainDailyState.label} | هم‌وزن: ${equalDailyState.label}`)
     );
   } else {
     const notes = [];
@@ -1350,13 +1496,13 @@ function renderMarketIndexData(mainRow, equalRow, mainHistory, equalHistory, mai
       metric('روند و RSI موقت شاخص کل', mainProvisionalText),
       metric('روند و RSI موقت شاخص هم‌وزن', equalProvisionalText),
       metric('مقایسه هم‌زمان دو شاخص', 'به‌دلیل نبود دو فید تأییدشده در یک جلسه، برتری نسبی امروز محاسبه نشد.'),
-      metric('مبنای طبقه‌بندی کلی بازار', `کندل‌های کامل روزانه: کل ${dateText(mainLastHistory.dEven)} | هم‌وزن ${dateText(equalLastHistory.dEven)}`),
+      metric('مبنای طبقه‌بندی کلی بازار', `آخرین کندل‌های قابل‌استفاده: کل ${dateText(mainLastHistory.dEven)} | هم‌وزن ${dateText(equalLastHistory.dEven)}`),
       metric('جزئیات وضعیت فیدها', notes.join(' | ') || 'تاریخ/زمان دو فید یکسان نیست.')
     );
   }
 
-  const common = commonIndexHistory(mainHistory, equalHistory);
-  window.marketHistoryCache = { mainHistory, equalHistory, common };
+  const common = commonIndexHistory(completeMainHistory, completeEqualHistory);
+  window.marketHistoryCache = { mainHistory: completeMainHistory, equalHistory: completeEqualHistory, common, source: 'TSETMC /Index/GetIndexB2History' };
   if (common.length) {
     const latestCommonDate = String(common[common.length - 1].dEven);
     $('marketHistoryDateInput').value = dateText(latestCommonDate);
@@ -1378,8 +1524,8 @@ function renderMarketIndexData(mainRow, equalRow, mainHistory, equalHistory, mai
   drawMarketComparisonChart(common);
 
   // Market classification uses intraday estimates only when both indices have a same-day event.
-  const stateMain = sameIntradaySession ? mainIntradayIndicators : mainDailyIndicators;
-  const stateEqual = sameIntradaySession ? equalIntradayIndicators : equalDailyIndicators;
+  const stateMain = sameTradingSession ? mainIntradayIndicators : mainDailyIndicators;
+  const stateEqual = sameTradingSession ? equalIntradayIndicators : equalDailyIndicators;
   let marketState = 'مختلط یا انتقالی';
   let stateType = 'warning';
   const bothUp = [stateMain, stateEqual].every((item) => item.ma50 !== null && item.ma200 !== null && item.close > item.ma50 && item.close > item.ma200);
@@ -1402,21 +1548,25 @@ function renderMarketIndexData(mainRow, equalRow, mainHistory, equalHistory, mai
   else { marketState = 'وضعیت دو شاخص یکسان نیست؛ بازار در این طبقه‌بندی، مختلط یا انتقالی است.'; }
   const mainFeedLabel = mainIntradayHistory ? `تأییدشده ${dateText(mainQuote.date)} ساعت ${mainQuote.time}` : indexQuoteEventText(mainQuote);
   const equalFeedLabel = equalIntradayHistory ? `تأییدشده ${dateText(equalQuote.date)} ساعت ${equalQuote.time}` : indexQuoteEventText(equalQuote);
-  const basisText = sameIntradaySession
-    ? `مبنای وضعیت، برآورد تکنیکال موقت درون‌روزی با رویداد ${dateText(mainQuote.date)} است؛ کندل روزانه هنوز نهایی نشده.`
-    : `طبقه‌بندی هم‌راستایی بازار بر اساس آخرین کندل‌های کامل روزانه تا ${dateText(mainLastHistory.dEven)} و ${dateText(equalLastHistory.dEven)} انجام شد؛ وضعیت فید جاری جداگانه است: شاخص کل ${mainFeedLabel}؛ هم‌وزن ${equalFeedLabel}. چون دو فید جاری در یک جلسه تأیید نشده‌اند، مقایسه هم‌زمان آن‌ها انجام نشد.`;
+  const basisText = sameTradingSession
+    ? `مبنای وضعیت، برآورد تکنیکال موقت در ساعات معامله با snapshot ${dateText(mainQuote.date)} است؛ ردیف امروز از محاسبات نهایی روزانه کنار گذاشته شده است.`
+    : `طبقه‌بندی بر اساس آخرین کندل‌های قابل‌استفاده روزانه انجام شد: کل ${dateText(mainLastHistory.dEven)} (${mainDailyState.label}) و هم‌وزن ${dateText(equalLastHistory.dEven)} (${equalDailyState.label}). snapshotها جداگانه‌اند: شاخص کل ${mainFeedLabel}؛ هم‌وزن ${equalFeedLabel}.`;
   setStatus('marketStatus', `${basisText} ${marketState}`, stateType);
 
-  const currentFeedDate = mainIntradayHistory ? mainQuote.date : mainLastHistory.dEven;
+  const localMarketPhase = currentTehranEquityPhase();
+  const currentFeedDate = mainQuoteToday ? mainQuote.date
+    : (localMarketPhase === 'trading' || localMarketPhase === 'after-close' ? tehranTodayGregorian() : mainLastHistory.dEven);
   return {
     mainDate: mainLastHistory.dEven,
     equalDate: equalLastHistory.dEven,
     marketSnapshotDate: currentFeedDate,
-    mainQuote: mainIntradayHistory ? mainQuote : null,
-    equalQuote: equalIntradayHistory ? equalQuote : null,
+    mainQuote: mainQuote || null,
+    equalQuote: equalQuote || null,
     mainIntradayDate: mainQuote?.date || null,
     equalIntradayDate: equalQuote?.date || null,
     commonCount: common.length,
+    commonStartDate: common[0]?.dEven || null,
+    commonEndDate: common[common.length - 1]?.dEven || null,
     mainCurrent,
     equalCurrent,
     mainIndicators: stateMain,
@@ -1425,7 +1575,11 @@ function renderMarketIndexData(mainRow, equalRow, mainHistory, equalHistory, mai
     equalDailyIndicators,
     relative20,
     relative60,
-    sameIntradaySession
+    sameIntradaySession: sameQuoteSession,
+    sameTradingSession,
+    mainDailyState,
+    equalDailyState,
+    sourceReceivedAt: new Date().toISOString()
   };
 }
 
@@ -1454,7 +1608,7 @@ function marketIndicatorSignal(indicators, horizon) {
 }
 
 function marketTrendComponentScore(indicators) {
-  if (!indicators) return null;
+  if (!indicators || indicators.close === null || indicators.close === undefined || !Number.isFinite(Number(indicators.close))) return null;
   const checks = [
     { value: indicators.ma20, weight: 1 },
     { value: indicators.ma50, weight: 1 },
@@ -1466,7 +1620,7 @@ function marketTrendComponentScore(indicators) {
   return earned / weight * 100;
 }
 
-function marketCompositeModel(indexResult, breadth, flow) {
+function marketCompositeModel(indexResult, breadth, flow, sourceMeta = {}) {
   const mainTrend = marketTrendComponentScore(indexResult?.mainDailyIndicators);
   const equalTrend = marketTrendComponentScore(indexResult?.equalDailyIndicators);
   const trendScores = [mainTrend, equalTrend].filter((value) => value !== null);
@@ -1484,10 +1638,10 @@ function marketCompositeModel(indexResult, breadth, flow) {
     flowScore = clamp(50 + flowRatioPercent * 10);
   }
   const components = [
-    { key: 'trend', label: 'ساختار روند دو شاخص', score: trend, weight: 25, detail: 'میانگین امتیاز موقعیت شاخص کل و هم‌وزن نسبت به MA20، MA50 و MA200 با وزن برابر.' },
-    { key: 'breadth', label: 'پهنای بازار', score: breadthScore, weight: 25, detail: breadthScore === null ? 'پوشش معتبر پهنای بازار در دسترس نیست.' : `درصد نمادهای صعودی از کل سهام عادی: ${fa(breadthScore, 1)}٪.` },
-    { key: 'relative', label: 'قدرت نسبی هم‌وزن در ۲۰ جلسه', score: relative, weight: 25, detail: relative === null ? 'بازده ۲۰جلسه‌ای مشترک در دسترس نیست.' : `برتری بازده هم‌وزن نسبت به شاخص کل: ${formatPercent(indexResult.relative20)}؛ مقیاس امتیاز از بازه ±۱۰٪.` },
-    { key: 'flow', label: 'خالص ارزش حقیقی بازار', score: flowScore, weight: 25, detail: flowScore === null ? 'به‌علت نبود ارزش واقعی خرید/فروش حقیقی، از امتیاز ترکیبی کنار گذاشته شد.' : `خالص ارزش حقیقی نسبت به ارزش معاملات سهام عادی: ${formatPercent(flowRatioPercent)}.` }
+    { key: 'trend', label: 'ساختار روند دو شاخص', score: trend, weight: 25, detail: 'میانگین امتیاز موقعیت شاخص کل و هم‌وزن نسبت به میانگین‌های ۲۰، ۵۰ و ۲۰۰ جلسه.', source: sourceMeta.trend || 'منبع: TSETMC /Index/GetIndexB2History' },
+    { key: 'breadth', label: 'پهنای بازار', score: breadthScore, weight: 25, detail: breadthScore === null ? 'پوشش معتبر پهنای بازار در دسترس نیست.' : `درصد نمادهای صعودی از کل سهام عادی: ${fa(breadthScore, 1)}٪.`, source: sourceMeta.breadth || 'منبع: دیده‌بان TSETMC' },
+    { key: 'relative', label: 'قدرت نسبی هم‌وزن در ۲۰ جلسه', score: relative, weight: 25, detail: relative === null ? 'بازده ۲۰جلسه‌ای مشترک در دسترس نیست.' : `برتری بازده هم‌وزن نسبت به شاخص کل: ${formatPercent(indexResult.relative20)}؛ مقیاس امتیاز از بازه ±۱۰٪.`, source: sourceMeta.relative || 'منبع: تاریخچه مشترک شاخص کل و هم‌وزن' },
+    { key: 'flow', label: 'خالص ارزش حقیقی بازار', score: flowScore, weight: 25, detail: flowScore === null ? 'به‌علت نبود ارزش واقعی خرید/فروش حقیقی، از امتیاز ترکیبی کنار گذاشته شد.' : `خالص ارزش حقیقی نسبت به ارزش معاملات سهام عادی: ${formatPercent(flowRatioPercent)}.`, source: sourceMeta.flow || 'منبع: TSETMC /ClientType/GetClientTypeAll' }
   ];
   const available = components.filter((item) => item.score !== null && Number.isFinite(item.score));
   const totalWeight = available.reduce((sum, item) => sum + item.weight, 0);
@@ -1560,31 +1714,41 @@ function renderMarketOverviewDashboard(indexResult, breadth, flow) {
   }));
   $('marketSignalLights').replaceChildren(...lights);
 
-  const model = marketCompositeModel(indexResult, breadth, flow);
+  const receivedAt = tehranDateTimeText(indexResult?.sourceReceivedAt || new Date());
+  const sourceMeta = {
+    trend: `منبع: TSETMC /Index/GetIndexB2History | کل ${dateText(indexResult.mainDate)}؛ هم‌وزن ${dateText(indexResult.equalDate)} | دریافت ${receivedAt} | وضعیت کل: ${indexResult.mainDailyState?.label || 'نامشخص'}؛ هم‌وزن: ${indexResult.equalDailyState?.label || 'نامشخص'}`,
+    breadth: `منبع: ${breadth?.source || 'دیده‌بان TSETMC دریافت نشد'} | تاریخ مرجع ${breadth?.snapshotDate ? dateText(breadth.snapshotDate) : 'نامشخص'} | دریافت ${breadth?.receivedAt ? tehranDateTimeText(breadth.receivedAt) : 'زمان دریافت موجود نیست'}`,
+    relative: `منبع: TSETMC /Index/GetIndexB2History | تاریخ‌های مشترک ${dateText(indexResult.commonStartDate || indexResult.mainDate)} تا ${dateText(indexResult.commonEndDate || indexResult.equalDate)} | ${fa(indexResult.commonCount, 0)} جلسه مشترک`,
+    flow: `منبع: ${flow?.source || 'TSETMC /ClientType/GetClientTypeAll'} | تاریخ مرجع ${flow?.snapshotDate ? dateText(flow.snapshotDate) : 'نامشخص'} | دریافت ${flow?.receivedAt ? tehranDateTimeText(flow.receivedAt) : 'زمان دریافت موجود نیست'} | API زمان مستقل ندارد؛ تاریخ مرجع از snapshot بازار گرفته شده | ${flow?.individualValue === null || flow?.individualValue === undefined ? 'ارزش واقعی در این دریافت موجود نبود' : 'فیلد ارزش خرید/فروش واقعی موجود بود'}`
+  };
+  const model = marketCompositeModel(indexResult, breadth, flow, sourceMeta);
   window.marketCompositeSnapshot = model;
+  const risk = marketMomentumRisk(indexResult);
+  setStatus('marketCompositeRisk', risk.text, risk.type);
   if (model.score === null) {
     $('marketCompositeScore').textContent = '--';
     $('marketCompositeLabel').textContent = 'داده کافی برای امتیاز ترکیبی وجود ندارد';
+    $('marketGaugeNeedle').setAttribute('x2', '160');
+    $('marketGaugeNeedle').setAttribute('y2', '34');
+    $('marketCompositeCaveat').textContent = 'امتیاز ترکیبی صادر نشد؛ هیچ مقدار قبلی به‌عنوان وضعیت جاری نگه داشته نمی‌شود. مؤلفه‌های ناموجود یا نامعتبر باید جداگانه بررسی شوند.';
     $('marketCompositeCoverage').textContent = `${fa(model.availableCount, 0)} از ${fa(model.totalCount, 0)} مؤلفه قابل استفاده بود.`;
-    $('marketCompositeDetails').replaceChildren(...model.components.map((item) => metric(item.label, item.score === null ? 'وارد محاسبه نشد' : `${fa(item.score, 1)} از ۱۰۰`)));
+    $('marketCompositeDetails').replaceChildren(...model.components.map((item) => metricWithSource(item.label, item.score === null ? 'وارد محاسبه نشد' : `${fa(item.score, 1)} از ۱۰۰`, item.detail, item.source)));
     return model;
   }
   const score = clamp(model.score);
-  const label = score >= 80 ? 'بسیار خوب' : score >= 65 ? 'خوب' : score >= 45 ? 'خنثی' : score >= 30 ? 'ضعیف' : 'بسیار ضعیف';
+  const label = score >= 80 ? 'قدرت و مشارکت بسیار بالا' : score >= 65 ? 'قدرت و مشارکت بالا' : score >= 45 ? 'وضعیت میانه / مختلط' : score >= 30 ? 'قدرت و مشارکت ضعیف' : 'قدرت و مشارکت بسیار ضعیف';
   $('marketCompositeScore').textContent = `${fa(score, 1)} از ۱۰۰`;
   $('marketCompositeLabel').textContent = label;
-  $('marketCompositeCoverage').textContent = `${fa(model.availableCount, 0)} از ${fa(model.totalCount, 0)} مؤلفه قابل استفاده بود؛ وزن مؤلفه‌های ناموجود بین مؤلفه‌های موجود بازتوزیع شد.`;
+  $('marketCompositeCoverage').textContent = `${fa(model.availableCount, 0)} از ${fa(model.totalCount, 0)} مؤلفه قابل استفاده بود؛ وزن مؤلفه‌های ناموجود بین مؤلفه‌های موجود بازتوزیع شد. این عدد قدرت/مشارکت داده‌های بازار را خلاصه می‌کند، نه مناسب‌بودن نقطه ورود را.`;
   const angle = (180 + score * 1.8) * Math.PI / 180;
   $('marketGaugeNeedle').setAttribute('x2', String(160 + 118 * Math.cos(angle)));
   $('marketGaugeNeedle').setAttribute('y2', String(150 + 118 * Math.sin(angle)));
   $('marketCompositeDetails').replaceChildren(...model.components.map((item) => {
-    if (item.score === null) return metric(item.label, 'وارد محاسبه نشد', item.detail);
+    if (item.score === null) return metricWithSource(item.label, 'وارد محاسبه نشد', item.detail, item.source);
     const effectiveWeight = item.weight / model.components.filter((part) => part.score !== null).reduce((sum, part) => sum + part.weight, 0) * 100;
-    return metric(item.label, `${fa(item.score, 1)} از ۱۰۰ | وزن مؤثر ${fa(effectiveWeight, 1)}٪`, item.detail);
+    return metricWithSource(item.label, `${fa(item.score, 1)} از ۱۰۰ | وزن مؤثر ${fa(effectiveWeight, 1)}٪`, item.detail, item.source);
   }));
-  const highRsi = [indexResult.mainDailyIndicators?.rsi, indexResult.equalDailyIndicators?.rsi]
-    .filter((value) => value !== null && value !== undefined && value >= 70);
-  $('marketCompositeCaveat').textContent = `امتیاز از چهار مؤلفه هم‌وزن (هرکدام ۲۵٪) ساخته می‌شود: ساختار روند، پهنای بازار، قدرت نسبی ۲۰جلسه و خالص ارزش حقیقی (فقط در صورت دسترسی به ارزش واقعی). اگر مؤلفه‌ای موجود نباشد، وزن مؤلفه‌های موجود به‌طور متناسب بازتوزیع می‌شود. طبقه‌بندی: ۰ تا ۲۹ بسیار ضعیف، ۳۰ تا ۴۴ ضعیف، ۴۵ تا ۶۴ خنثی، ۶۵ تا ۷۹ خوب و ۸۰ تا ۱۰۰ بسیار خوب. امتیاز احتمال سود یا سیگنال خرید/فروش نیست و هنوز خارج از نمونه کالیبره نشده است.${highRsi.length ? ` هشدار جداگانه: RSI روزانه ${highRsi.length === 2 ? 'هر دو شاخص' : 'یکی از شاخص‌ها'} در محدوده ۷۰ یا بالاتر است؛ اشباع خرید به‌تنهایی سیگنال فروش نیست.` : ''}`;
+  $('marketCompositeCaveat').textContent = 'امتیاز از چهار مؤلفه هم‌وزن (هرکدام ۲۵٪) ساخته می‌شود: ساختار روند، پهنای بازار، قدرت نسبی ۲۰جلسه و خالص ارزش حقیقی (فقط در صورت دسترسی به ارزش واقعی). در صورت نبود مؤلفه، وزن مؤلفه‌های موجود متناسب بازتوزیع می‌شود. طبقه‌بندی فقط قدرت/مشارکت را توصیف می‌کند؛ ریسک کشیدگی RSI جداگانه نمایش داده می‌شود. امتیاز احتمال سود یا سیگنال خرید/فروش نیست؛ هم‌بستگی مؤلفه‌ها و احتمال دوباره‌شماری یک رفتار بازار هنوز آزمون نشده و تا انجام آزمون خارج از نمونه و تحلیل حساسیت، مدل آزمایشی باقی می‌ماند.';
   return model;
 }
 
@@ -1641,9 +1805,13 @@ function renderSelectedMarketHistory() {
     $('marketHistoricalMetrics').replaceChildren();
     return null;
   }
-  const selectedDate = enteredYear >= 1600
-    ? latin
-    : jalaliDateToGregorian(enteredYear, enteredMonth, enteredDay);
+  let selectedDate = null;
+  if (enteredYear >= 1600) {
+    const check = new Date(Date.UTC(enteredYear, enteredMonth - 1, enteredDay));
+    if (check.getUTCFullYear() === enteredYear && check.getUTCMonth() === enteredMonth - 1 && check.getUTCDate() === enteredDay) selectedDate = latin;
+  } else {
+    selectedDate = jalaliDateToGregorian(enteredYear, enteredMonth, enteredDay);
+  }
   if (!selectedDate || (enteredYear < 1600 && dateText(selectedDate) !== `${enteredYear}/${String(enteredMonth).padStart(2, '0')}/${String(enteredDay).padStart(2, '0')}`)) {
     setStatus('marketHistoricalStatus', 'تاریخ شمسی واردشده معتبر نیست.', 'danger');
     $('marketHistoricalMetrics').replaceChildren();
@@ -1665,7 +1833,7 @@ function renderSelectedMarketHistory() {
     ? null : relativeReturnPercent(selectedCommon, 'equal', 20) - relativeReturnPercent(selectedCommon, 'main', 20);
   const rel60 = relativeReturnPercent(selectedCommon, 'equal', 60) === null || relativeReturnPercent(selectedCommon, 'main', 60) === null
     ? null : relativeReturnPercent(selectedCommon, 'equal', 60) - relativeReturnPercent(selectedCommon, 'main', 60);
-  const statusText = `بازسازی تا پایان جلسه ${dateText(selectedDate)} انجام شد؛ ${fa(selectedCommon.length, 0)} جلسه مشترک تا این تاریخ. فقط داده‌های همین تاریخ و گذشته استفاده شده‌اند.`;
+  const statusText = `بازسازی تا پایان جلسه ${dateText(selectedDate)} انجام شد؛ ${fa(selectedCommon.length, 0)} جلسه مشترک از ${dateText(selectedCommon[0].dEven)} تا این تاریخ. منبع: ${cache.source || 'TSETMC /Index/GetIndexB2History'}. همه آرایه‌ها پیش از محاسبه به تاریخ انتخابی محدود شدند؛ هیچ ردیف بعد از تاریخ انتخابی وارد محاسبه نشده است. پهنای بازار و جریان تجمیعی حقیقی/حقوقی تاریخی در این مسیر پوشش داده نمی‌شوند.`;
   setStatus('marketHistoricalStatus', statusText, 'success');
   $('marketHistoricalMetrics').replaceChildren(
     metric('شاخص کل؛ روند در تاریخ انتخابی', indexLevelTrend(main)),
@@ -1691,6 +1859,8 @@ async function loadMarketOverview() {
   $('marketCompositeScore').textContent = '--';
   $('marketCompositeLabel').textContent = 'در حال دریافت داده...';
   $('marketCompositeCoverage').textContent = 'امتیاز قبلی پاک شد تا داده قدیمی به‌عنوان وضعیت جاری نمایش داده نشود.';
+  $('marketCompositeCaveat').textContent = 'تا دریافت داده معتبر، امتیاز ترکیبی محاسبه نمی‌شود؛ داده‌های قدیمی یا ناقص جایگزین وضعیت جاری نخواهند شد.';
+  setStatus('marketCompositeRisk', 'ریسک کشیدگی مومنتوم تا دریافت داده معتبر قابل ارزیابی نیست.', 'warning');
   $('marketGaugeNeedle').setAttribute('x2', '160');
   $('marketGaugeNeedle').setAttribute('y2', '34');
   $('marketHistoricalMetrics').replaceChildren();
@@ -1744,7 +1914,7 @@ async function loadMarketOverview() {
     if (!indexResult.sameIntradaySession) {
       const mainFeedStatus = indexResult.mainQuote ? indexQuoteEventText(indexResult.mainQuote) : (mainQuoteResult.error || 'فید تأیید نشد');
       const equalFeedStatus = indexResult.equalQuote ? indexQuoteEventText(indexResult.equalQuote) : (equalQuoteResult.error || 'فید تأیید نشد');
-      warnings.push(`تحلیل هم‌زمان درون‌روزی دو شاخص کامل نشد؛ شاخص کل: ${mainFeedStatus}؛ هم‌وزن: ${equalFeedStatus}. برای جلوگیری از مقایسه ناهم‌زمان، طبقه‌بندی کلی بازار بر اساس جفت کندل‌های کامل روزانه انجام شد.`);
+      warnings.push(`snapshotهای دو شاخص معیار هم‌تاریخی و هم‌زمانی (حداکثر اختلاف ۵ دقیقه) را برآورده نکردند؛ شاخص کل: ${mainFeedStatus}؛ هم‌وزن: ${equalFeedStatus}. برای جلوگیری از مقایسه ناهم‌زمان، طبقه‌بندی کلی بازار بر اساس جفت کندل‌های کامل روزانه انجام شد.`);
     }
 
     const overviewObjects = settled.slice(2).map((item) => item.status === 'fulfilled'
@@ -1757,9 +1927,9 @@ async function loadMarketOverview() {
     const dates = overviewObjects.map((item) => item.marketActivityDEven).filter(Boolean);
     const dateNote = dates.length ? ` | تاریخ فعالیت: ${dateText(Math.max(...dates))}` : '';
     const intradayMeta = indexResult.sameIntradaySession
-      ? ` | رویداد درون‌روزی کل و هم‌وزن: ${dateText(indexResult.mainIntradayDate)} ساعت ${mainQuoteResult.quote.time} | دریافت از GetIndexB1LastDay`
+      ? ` | snapshot هم‌تاریخ کل و هم‌وزن: ${dateText(indexResult.mainIntradayDate)} | زمان رویداد کل ${mainQuoteResult.quote.time}؛ هم‌وزن ${equalQuoteResult.quote?.time || 'نامشخص'} | منبع GetIndexB1LastDay`
       : ` | فید امروز کل: ${indexQuoteEventText(mainQuoteResult.quote)} | فید امروز هم‌وزن: ${indexQuoteEventText(equalQuoteResult.quote)}`;
-    $('marketMeta').textContent = `آخرین تاریخ کندل کامل شاخص کل: ${dateText(indexResult.mainDate)} | هم‌وزن: ${dateText(indexResult.equalDate)}${dateNote}${intradayMeta}`;
+    $('marketMeta').textContent = `آخرین تاریخ قابل‌استفاده شاخص کل: ${dateText(indexResult.mainDate)} (${indexResult.mainDailyState.label}) | هم‌وزن: ${dateText(indexResult.equalDate)} (${indexResult.equalDailyState.label})${dateNote}${intradayMeta} | دریافت تحلیل ${tehranDateTimeText(indexResult.sourceReceivedAt)}`;
 
     // Primary whole-market feed: the current TSETMC MarketWatch includes yVal,
     // flow, pClosing, previous close and turnover for each instrument.
@@ -1846,6 +2016,9 @@ async function loadMarketOverview() {
     let investorFlowSummary = null;
     if (equities.length) {
       breadth = calculateMarketBreadth(equities);
+      breadth.source = marketFeedSource || 'منبع دیده‌بان نامشخص';
+      breadth.snapshotDate = snapshotDate;
+      breadth.receivedAt = new Date().toISOString();
       $('marketBreadthMetrics').replaceChildren(
         metric('منبع و تعداد سهام عادی', `${marketFeedSource} | ${fa(breadth.total, 0)}`),
         metric('نمادهای صعودی', fa(breadth.advances, 0)),
@@ -1888,6 +2061,9 @@ async function loadMarketOverview() {
       try {
         const flowPayload = await api('/ClientType/GetClientTypeAll');
         const flows = calculateMarketInvestorFlow(flowPayload, equities, snapshotDate);
+        flows.source = 'TSETMC /ClientType/GetClientTypeAll';
+        flows.snapshotDate = snapshotDate;
+        flows.receivedAt = new Date().toISOString();
         investorFlowSummary = flows;
         if (flows.individualValue !== null) {
           $('marketFlowMetrics').replaceChildren(
@@ -1949,6 +2125,8 @@ async function loadMarketOverview() {
       equalIndicators: indexResult.equalIndicators,
       mainDailyIndicators: indexResult.mainDailyIndicators,
       equalDailyIndicators: indexResult.equalDailyIndicators,
+      mainDailyState: indexResult.mainDailyState,
+      equalDailyState: indexResult.equalDailyState,
       mainQuote: indexResult.mainQuote,
       equalQuote: indexResult.equalQuote,
       sameIntradaySession: indexResult.sameIntradaySession,
@@ -1973,6 +2151,7 @@ async function loadMarketOverview() {
     setStatus('marketStatus', `تحلیل بازار کامل نشد: ${error.message}`, 'danger');
     $('marketWarnings').textContent = 'در صورت تکرار خطا، احتمال تغییر یا محدودیت موقت API عمومی TSETMC وجود دارد.';
     $('marketSignalLights').replaceChildren(metric('چراغ‌های وضعیت بازار', 'به‌دلیل کامل نشدن دریافت، سیگنال تازه‌ای نمایش داده نمی‌شود.'));
+    setStatus('marketCompositeRisk', 'ریسک کشیدگی مومنتوم: داده معتبر دریافت نشد.', 'warning');
     $('marketCompositeLabel').textContent = 'داده معتبر دریافت نشد';
     $('marketCompositeCoverage').textContent = 'امتیاز قبلی پاک شده است؛ پس از دریافت موفق دوباره محاسبه می‌شود.';
     setStatus('marketHistoricalStatus', 'تاریخچه شاخص‌ها در این نوبت دریافت نشد؛ بازسازی تاریخی ممکن نیست.', 'warning');
