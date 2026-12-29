@@ -1,11 +1,11 @@
-             <!doctype html>
+              <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.16</title>
+  <title>Smart Trader AI v6.2.17</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -125,6 +125,12 @@
     .industryRankTable tbody tr.industryEligibleRow:hover td {
       background: rgba(48, 145, 91, .26);
     }
+    .signalGroup { margin: 10px 0; padding: 10px; background: #0f1b2b; border-radius: 9px; border-right: 3px solid #527da8; }
+    .signalGroup strong { display:block; margin-bottom:4px; }
+    .signalMeta { color:#aab8ca; font-size:12px; line-height:1.8; }
+    .signalBull { border-right-color:#55d68b; }
+    .signalBear { border-right-color:#ef7777; }
+    .signalNeutral { border-right-color:#e3b95e; }
     .industryEligibleLegend {
       display: inline-block;
       padding: 1px 7px;
@@ -350,7 +356,21 @@
     </section>
 
     <section class="card">
-      <h2>۱۱. تاریخچه قیمت و حجم معاملات</h2>
+      <h2>۱۱. الگوهای کندل‌استیک</h2>
+      <p class="muted">الگوها بر اساس OHLC کندل‌های کامل روزانه TSETMC شناسایی می‌شوند. نام الگو به‌تنهایی سیگنال خرید/فروش نیست؛ روند قبل از الگو، محل قیمت، کندل تأیید بعدی و شواهد حجم/اندیکاتورها جداگانه گزارش می‌شوند. الگوی آخرین کندل تا بسته‌شدن و تشکیل کندل بعدی در وضعیت انتظار می‌ماند.</p>
+      <div id="candleStatus" class="status">در انتظار تحلیل کندل‌ها</div>
+      <div id="candleResults"></div>
+    </section>
+
+    <section class="card">
+      <h2>۱۲. تحلیل ساختار امواج الیوت</h2>
+      <p class="muted">این نسخه یک شمارش الگوریتمی مقدماتی و قاعده‌محور از پیوت‌های روزانه ارائه می‌کند؛ شمارش دستی/قطعی یا پیش‌بینی قیمت نیست. شمارش اصلی و جایگزین، قواعد نقض‌شده و سطح ابطال نمایش داده می‌شوند. اگر داده برای شمارش معتبر کافی نباشد، نتیجه «نامشخص» است.</p>
+      <div id="elliottStatus" class="status">در انتظار تحلیل ساختار موجی</div>
+      <div id="elliottResults"></div>
+    </section>
+
+    <section class="card">
+      <h2>۱۳. تاریخچه قیمت و حجم معاملات</h2>
       <div id="historySummary" class="muted"></div>
       <div class="tableWrap">
         <table>
@@ -394,7 +414,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.16 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.17 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -2481,7 +2501,7 @@ async function fetchLiveStockSnapshot(instrumentCode, marketIndex = null) {
 function clearStockPanels() {
   const ids = [
     'infoMetrics', 'priceMetrics', 'liveFlowMetrics', 'smartMetrics', 'flowRows', 'moneyMetrics',
-    'volumeMetrics', 'technicalMetrics', 'historyRows', 'patternResults', 'liveQuoteStatus', 'liveQuoteDiagnostics', 'liveFlowStatus'
+    'volumeMetrics', 'technicalMetrics', 'historyRows', 'patternResults', 'candleResults', 'elliottResults', 'liveQuoteStatus', 'liveQuoteDiagnostics', 'liveFlowStatus'
   ];
   ids.forEach((id) => $(id).replaceChildren());
   $('smartExplanation').textContent = '';
@@ -2491,6 +2511,8 @@ function clearStockPanels() {
   setStatus('moneyStatus', 'در حال دریافت اطلاعات...');
   setStatus('technicalSummary', 'در حال محاسبه...');
   setStatus('patternStatus', 'در حال بررسی الگوها...');
+  setStatus('candleStatus', 'در حال بررسی کندل‌استیک...');
+  setStatus('elliottStatus', 'در حال بررسی ساختار موجی...');
 }
 
 function unwrapCurrentClientType(payload) {
@@ -2939,6 +2961,10 @@ async function loadStock(item) {
     showTechnical(indicators);
     $('technicalSummary').textContent = `مبنای RSI، MACD و میانگین‌ها: کندل‌های روزانه تا ${dateText(latest.dEven)}؛ قیمت آنلاین در بخش بالا جداگانه گزارش شده و به‌عنوان کندل کامل وارد محاسبات نشده است. ${$('technicalSummary').textContent}`;
     currentPatterns = detectPatterns(prices);
+    const candleSignals = detectCandlestickPatterns(prices, indicators);
+    renderCandlestickResults(candleSignals, indicators);
+    const elliottAnalysis = analyzeElliottStructure(prices);
+    renderElliottResults(elliottAnalysis);
     drawPriceChart(prices, indicators, currentPatterns);
     drawVolumeChart(prices);
     renderVolumeMetrics(prices);
@@ -2947,6 +2973,8 @@ async function loadStock(item) {
     setStatus('smartSignal', `تحلیل پول هوشمند کامل نشد: ${error.message}`, 'danger');
     setStatus('moneyStatus', 'اطلاعات کامل دریافت نشد.', 'danger');
     setStatus('patternStatus', 'تحلیل کامل انجام نشد.', 'warning');
+    setStatus('candleStatus', 'تحلیل کندل‌استیک به علت خطای دریافت/پردازش داده کامل نشد.', 'warning');
+    setStatus('elliottStatus', 'تحلیل امواج الیوت به علت خطای دریافت/پردازش داده کامل نشد.', 'warning');
   }
 }
 
@@ -4049,6 +4077,186 @@ function renderPatternResults(results) {
     $('patternResults').appendChild(box);
   });
 }
+
+function candleMetrics(row) {
+  const open = number(row.priceFirst);
+  const high = number(row.priceMax);
+  const low = number(row.priceMin);
+  const close = number(row.pClosing);
+  if (!(open > 0 && high >= Math.max(open, close) && low <= Math.min(open, close) && high > low && close > 0)) return null;
+  const range = high - low;
+  const body = Math.abs(close - open);
+  return { open, high, low, close, range, body, upper: high - Math.max(open, close), lower: Math.min(open, close) - low, bullish: close > open, bearish: close < open, volume: number(row.qTotTran5J) };
+}
+
+function candleTrend(data, index, direction, lookback = 5) {
+  if (index < lookback) return false;
+  const values = data.slice(index - lookback, index).map((row) => number(row.pClosing));
+  const first = values[0], last = values[values.length - 1];
+  if (!(first > 0 && last > 0)) return false;
+  const change = (last - first) / first;
+  return direction === 'up' ? change > 0.008 : change < -0.008;
+}
+
+function detectCandlestickPatterns(data, indicators) {
+  const out = [];
+  if (!Array.isArray(data) || data.length < 15) return out;
+  const candles = data.map(candleMetrics);
+  const add = (index, name, bias, reason, confirmationRule) => {
+    const next = candles[index + 1];
+    const current = candles[index];
+    let confirmation = 'در انتظار کندل بعدی';
+    if (next) {
+      const ok = bias === 'bullish' ? next.close > current.high : bias === 'bearish' ? next.close < current.low : false;
+      const rejected = bias === 'bullish' ? next.close < current.low : bias === 'bearish' ? next.close > current.high : false;
+      confirmation = ok ? 'تأییدشده با شکست محدوده کندل الگو' : rejected ? 'ابطال‌شده با شکست خلاف جهت' : 'هنوز تأیید نشده';
+    }
+    const avgVol = average(data.slice(Math.max(0, index - 20), index).map((r) => number(r.qTotTran5J)));
+    const volumeRatio = avgVol > 0 ? current.volume / avgVol : null;
+    out.push({ index, name, bias, reason, confirmation, confirmationRule, volumeRatio, latest: index === data.length - 1 });
+  };
+  for (let i = 2; i < data.length; i += 1) {
+    const c = candles[i], p = candles[i - 1], pp = candles[i - 2];
+    if (!c || !p) continue;
+    const bodyFloor = Math.max(c.range * 0.08, c.close * 0.0005);
+    const smallBody = c.body <= c.range * 0.32;
+    const longLower = c.lower >= Math.max(c.body * 2, c.range * 0.45);
+    const longUpper = c.upper >= Math.max(c.body * 2, c.range * 0.45);
+    const shortOppositeLower = c.lower <= Math.max(c.body * 0.35, c.range * 0.08);
+    const shortOppositeUpper = c.upper <= Math.max(c.body * 0.35, c.range * 0.08);
+    const down = candleTrend(data, i, 'down'), up = candleTrend(data, i, 'up');
+
+    if (smallBody && longLower && shortOppositeUpper) {
+      if (down) add(i, 'چکش (Hammer)', 'bullish', 'سایه پایینی بلند و بدنه کوچک پس از افت کوتاه‌مدت؛ نیازمند تأیید صعودی.', 'بسته‌شدن کندل بعد بالاتر از سقف چکش');
+      else if (up) add(i, 'مرد آویزان (Hanging Man)', 'bearish', 'شکل چکش پس از رشد کوتاه‌مدت؛ بدون تأیید نزولی هشدار قطعی نیست.', 'بسته‌شدن کندل بعد پایین‌تر از کف الگو');
+    }
+    if (smallBody && longUpper && shortOppositeLower) {
+      if (up) add(i, 'ستاره ثاقب (Shooting Star)', 'bearish', 'سایه بالایی بلند پس از رشد؛ نیازمند تأیید نزولی.', 'بسته‌شدن کندل بعد پایین‌تر از کف الگو');
+      else if (down) add(i, 'چکش معکوس (Inverted Hammer)', 'bullish', 'سایه بالایی بلند پس از افت؛ به‌تنهایی تأیید برگشت نیست.', 'بسته‌شدن کندل بعد بالاتر از سقف الگو');
+    }
+    if (c.body <= c.range * 0.10) add(i, 'دوجی (Doji)', 'neutral', 'باز و بسته‌شدن نزدیک به هم؛ بیانگر تردید، نه جهت مستقل.', 'جهت شکست سقف/کف دوجی');
+    else if (c.body <= c.range * 0.30 && c.upper > c.range * 0.20 && c.lower > c.range * 0.20)
+      add(i, 'اسپینینگ‌تاپ (Spinning Top)', 'neutral', 'بدنه کوچک با سایه در دو طرف؛ نشانه تعادل نسبی خریدار و فروشنده.', 'شکست محدوده کندل در جهت روند بعدی');
+    if (c.upper > c.range * 0.35 && c.lower > c.range * 0.35 && c.body < c.range * 0.20)
+      add(i, 'موج بلند (High Wave)', 'neutral', 'سایه‌های بلند دوطرفه و بدنه کوچک؛ نوسان و عدم‌قطعیت زیاد.', 'جهت شکست محدوده کندل');
+
+    if (p && p.body > 0 && c.body > 0 && p.bearish && c.bullish && c.open <= p.close && c.close >= p.open && c.body >= p.body * 0.9)
+      add(i, 'پوشای صعودی (Bullish Engulfing)', 'bullish', 'بدنه صعودی جاری بدنه نزولی قبلی را می‌پوشاند؛ در کف/پس از افت معنادارتر است.', 'بسته‌شدن کندل بعد بالاتر از سقف پوشا');
+    if (p && p.body > 0 && c.body > 0 && p.bullish && c.bearish && c.open >= p.close && c.close <= p.open && c.body >= p.body * 0.9)
+      add(i, 'پوشای نزولی (Bearish Engulfing)', 'bearish', 'بدنه نزولی جاری بدنه صعودی قبلی را می‌پوشاند؛ در سقف/پس از رشد معنادارتر است.', 'بسته‌شدن کندل بعد پایین‌تر از کف پوشا');
+    if (p && p.bearish && c.bullish && c.open < p.low && c.close > (p.open + p.close) / 2 && c.close < p.open)
+      add(i, 'خط نفوذی (Piercing Line)', 'bullish', 'کندل صعودی بیش از نیمه بدنه نزولی قبلی را بازیابی کرده است.', 'بسته‌شدن کندل بعد بالاتر از سقف کندل دوم');
+    if (p && p.bullish && c.bearish && c.open > p.high && c.close < (p.open + p.close) / 2 && c.close > p.open)
+      add(i, 'پوشش ابر سیاه (Dark Cloud Cover)', 'bearish', 'کندل نزولی بیش از نیمه بدنه صعودی قبلی را پس گرفته است.', 'بسته‌شدن کندل بعد پایین‌تر از کف کندل دوم');
+
+    if (pp && p && pp.bearish && p.body <= p.range * 0.35 && c.bullish && c.close > (pp.open + pp.close) / 2 && c.close < pp.open)
+      add(i, 'ستاره صبحگاهی (Morning Star)', 'bullish', 'ساختار سه‌کندلی افت، مکث و بازیابی بیش از نیمه بدنه اول.', 'بسته‌شدن کندل بعد بالاتر از سقف کندل سوم');
+    if (pp && p && pp.bullish && p.body <= p.range * 0.35 && c.bearish && c.close < (pp.open + pp.close) / 2 && c.close > pp.open)
+      add(i, 'ستاره شامگاهی (Evening Star)', 'bearish', 'ساختار سه‌کندلی رشد، مکث و بازگشت به زیر نیمه بدنه اول.', 'بسته‌شدن کندل بعد پایین‌تر از کف کندل سوم');
+
+    if (i >= 2 && candles[i - 2] && candles[i - 1]) {
+      const a = candles[i - 2], b = candles[i - 1];
+      if (a.bullish && b.bullish && c.bullish && b.close > a.close && c.close > b.close && a.body > a.range * .45 && b.body > b.range * .45 && c.body > c.range * .45 && b.open <= a.close && b.open >= a.open && c.open <= b.close && c.open >= b.open)
+        add(i, 'سه سرباز سفید (Three White Soldiers)', 'bullish', 'سه کندل صعودی متوالی با بدنه نسبتاً بزرگ و گشایش در محدوده بدنه قبلی.', 'تداوم حرکت و عدم بازگشت زیر میانه کندل سوم');
+      if (a.bearish && b.bearish && c.bearish && b.close < a.close && c.close < b.close && a.body > a.range * .45 && b.body > b.range * .45 && c.body > c.range * .45 && b.open >= a.close && b.open <= a.open && c.open >= b.close && c.open <= b.open)
+        add(i, 'سه کلاغ سیاه (Three Black Crows)', 'bearish', 'سه کندل نزولی متوالی با بدنه نسبتاً بزرگ و گشایش در محدوده بدنه قبلی.', 'تداوم افت و عدم بازگشت بالای میانه کندل سوم');
+    }
+  }
+  // فقط تازه‌ترین نمونه از هر نام در خروجی باقی می‌ماند تا فهرست قابل‌خواندن باشد.
+  const latestByName = new Map();
+  out.forEach((item) => { const old = latestByName.get(item.name); if (!old || item.index > old.index) latestByName.set(item.name, item); });
+  return [...latestByName.values()].sort((a, b) => b.index - a.index).slice(0, 12);
+}
+
+function renderCandlestickResults(signals, indicators) {
+  const host = $('candleResults'); host.replaceChildren();
+  if (!signals.length) { setStatus('candleStatus', 'در داده‌های روزانه معتبر، الگویی با قواعد این نسخه شناسایی نشد؛ نبود الگو در این بازه به معنی نبود فرصت نیست.', 'warning'); return; }
+  signals.forEach((item) => {
+    const box = document.createElement('div'); box.className = `signalGroup ${item.bias === 'bullish' ? 'signalBull' : item.bias === 'bearish' ? 'signalBear' : 'signalNeutral'}`;
+    const title = document.createElement('strong'); title.textContent = `${item.name} | ${dateText(currentHistory[item.index].dEven)}`;
+    const detail = document.createElement('div'); detail.className = 'signalMeta';
+    const vol = item.volumeRatio === null ? 'حجم: ناموجود' : `حجم نسبت به میانگین ۲۰ جلسه قبل: ${fa(item.volumeRatio, 2)} برابر`;
+    const localHistory = currentHistory.slice(0, item.index + 1);
+    const localIndicators = localHistory.length > 20 ? calculateIndicators(localHistory) : null;
+    const momentum = localIndicators
+      ? `RSI: ${localIndicators.rsi === null ? 'ناموجود' : fa(localIndicators.rsi,1)}؛ MACD ${localIndicators.macd === null || localIndicators.signal === null ? 'ناموجود' : (localIndicators.macd > localIndicators.signal ? 'بالای سیگنال' : 'زیر سیگنال')}`
+      : 'اندیکاتورهای تأییدی: داده ناکافی';
+    const lookback = currentHistory.slice(Math.max(0, item.index - 19), item.index + 1);
+    const support = Math.min(...lookback.map(r => number(r.priceMin)).filter(v => v > 0));
+    const resistance = Math.max(...lookback.map(r => number(r.priceMax)).filter(v => v > 0));
+    const location = support > 0 && resistance > 0 ? `حمایت/مقاومت تقریبی ۲۰ جلسه‌ای: ${fa(support,0)} / ${fa(resistance,0)} ریال` : 'حمایت/مقاومت: ناموجود';
+    detail.textContent = `${item.reason} ${item.confirmation} | ${vol} | ${momentum} | ${location} | ${item.confirmationRule}`;
+    box.append(title, detail); host.appendChild(box);
+  });
+  const confirmed = signals.filter(x => x.confirmation.startsWith('تأییدشده')).length;
+  setStatus('candleStatus', `الگوهای اخیر: ${fa(signals.length,0)} | تأییدشده با کندل بعد: ${fa(confirmed,0)}. این شمارش، احتمال موفقیت یا سیگنال معامله نیست.`, confirmed ? 'success' : 'warning');
+}
+
+function analyzeElliottStructure(data) {
+  if (!Array.isArray(data) || data.length < 40) return { status:'نامشخص', reason:'تاریخچه روزانه برای استخراج پیوت کافی نیست.', candidates:[], pivots:[] };
+  const atr = calculateAtrSeries(data, 14);
+  const pivots = buildTurningPoints(data, atr, Math.min(220, data.length - 1));
+  if (pivots.length < 6) return { status:'نامشخص', reason:`تنها ${pivots.length} پیوت متناوب معتبر شناسایی شد؛ برای شمارش ۵ موجی کافی نیست.`, candidates:[], pivots };
+  const candidates = [];
+  for (let end = pivots.length - 1; end >= 5; end -= 1) {
+    const seq = pivots.slice(end - 5, end + 1);
+    const types = seq.map(x => x.type).join(',');
+    const vals = seq.map(x => x.value);
+    const bullish = seq[0].type === 'low' && seq[1].type === 'high' && seq[2].type === 'low' && seq[3].type === 'high' && seq[4].type === 'low' && seq[5].type === 'high';
+    const bearish = seq[0].type === 'high' && seq[1].type === 'low' && seq[2].type === 'high' && seq[3].type === 'low' && seq[4].type === 'high' && seq[5].type === 'low';
+    if (!bullish && !bearish) continue;
+    const sign = bullish ? 1 : -1;
+    const legs = [1,2,3,4,5].map(i => Math.abs(vals[i] - vals[i-1]));
+    const rule2 = bullish ? vals[2] > vals[0] : vals[2] < vals[0];
+    const rule3 = legs[2] >= Math.min(legs[0], legs[4]);
+    const overlap = bullish ? Math.max(0, vals[1] - vals[4]) : Math.max(0, vals[4] - vals[1]);
+    const overlapTolerance = Math.max(0, number(seq[4].atr) * 0.15);
+    const rule4 = overlap <= overlapTolerance;
+    const slightOverlap = overlap > 0 && rule4;
+    const direction = bullish ? vals[5] > vals[3] : vals[5] < vals[3];
+    const violations = [];
+    if (!rule2) violations.push('موج ۲ از مبدأ موج ۱ عبور کرده است.');
+    if (!rule3) violations.push('موج ۳ کوتاه‌ترین موج حرکتی است.');
+    if (!rule4) violations.push('هم‌پوشانی موج ۴ و موج ۱ از دامنه تحمل آزمایشی فراتر رفته است.');
+    else if (slightOverlap) violations.push('هم‌پوشانی اندک موج ۴ و موج ۱ دیده می‌شود؛ فایل آموزشی آن را در برخی نمودارهای سهام قابل‌پذیرش می‌داند، اما باید جداگانه بازبینی شود.');
+    if (!direction) violations.push('موج ۵ از انتهای موج ۳ عبور نکرده است.');
+    const valid = violations.length === 0;
+    const ratio = (legs[2] / Math.max(1, Math.min(legs[0], legs[4])));
+    const score = Math.round((valid ? 70 : 35) + Math.min(20, Math.max(0, ratio - 1) * 10) + (seq[5].confirmedAt < data.length ? 10 : 0));
+    candidates.push({ direction:bullish?'صعودی':'نزولی', seq, legs, valid, violations, score, invalidation:bullish?vals[0]:vals[0], startIndex:seq[0].index, endIndex:seq[5].index, type:'impulse' });
+  }
+  candidates.sort((a,b) => Number(b.valid)-Number(a.valid) || b.score-a.score || b.endIndex-a.endIndex);
+  const main = candidates[0] || null;
+  // سه پیوت پایانی می‌توانند شروع/بخشی از یک اصلاح ABC باشند؛ بدون تکمیل و زمینه درجه بالاتر صرفاً سناریوی جایگزین است.
+  const tail = pivots.slice(-4);
+  let correction = null;
+  if (tail.length === 4 && tail.every((p,i)=>i===0 || p.type!==tail[i-1].type)) {
+    const rising = tail[0].type==='high' && tail[1].type==='low' && tail[2].type==='high' && tail[3].type==='low';
+    const falling = tail[0].type==='low' && tail[1].type==='high' && tail[2].type==='low' && tail[3].type==='high';
+    if (rising || falling) correction = { direction:rising?'اصلاح نزولی ABC':'اصلاح صعودی ABC', seq:tail, valid:false, score:35, type:'correction', violations:['برای تأیید ABC، ساختار داخلی ریزموج‌ها و جایگاه آن در درجه بالاتر لازم است.'], invalidation:tail[0].value };
+  }
+  return { status:main?.valid?'شمارش ایمپالس قاعده‌مند پیدا شد':main?'شمارش‌های ایمپالس فعلی دست‌کم یک قانون را نقض می‌کنند':'نامشخص', reason:main?'قواعد سه‌گانه ایمپالس روی پیوت‌های شناسایی‌شده کنترل شدند؛ رتبه‌بندی هندسی، احتمال موفقیت نیست.':'در پیوت‌های اخیر توالی کامل ۵ موجی قابل‌دفاع پیدا نشد.', candidates:candidates.slice(0,3), correction, pivots };
+}
+
+function renderElliottResults(result) {
+  const host = $('elliottResults'); host.replaceChildren();
+  const status = result.status === 'شمارش ایمپالس قاعده‌مند پیدا شد' ? 'success' : 'warning';
+  setStatus('elliottStatus', `${result.status}. ${result.reason} تعداد پیوت‌های متناوب: ${fa(result.pivots.length,0)}.`, status);
+  const add = (label, item, alternative=false) => {
+    const box = document.createElement('div'); box.className = `signalGroup ${item.valid ? (item.direction==='صعودی'?'signalBull':'signalBear') : 'signalNeutral'}`;
+    const title = document.createElement('strong'); title.textContent = `${label}: ${item.direction} | ${item.type==='impulse'?'ساختار ۱ تا ۵':'فرضیه اصلاحی ABC'}`;
+    const dates = `${dateText(currentHistory[item.seq[0].index]?.dEven)} تا ${dateText(currentHistory[item.seq[item.seq.length-1].index]?.dEven)}`;
+    const levels = item.seq.map((p,i)=>`${['۰','۱','۲','۳','۴','۵'][i]||String(i)}: ${fa(p.value,0)}`).join(' | ');
+    const detail = document.createElement('div'); detail.className='signalMeta';
+    detail.textContent = `بازه: ${dates} | نقاط: ${levels} | امتیاز تطابق هندسی: ${fa(item.score,0)} از ۱۰۰ (احتمال سود نیست) | سطح ابطال ساختار: ${fa(item.invalidation,0)} ریال. ${item.violations.length ? 'موارد حل‌نشده/نقض: '+item.violations.join(' ') : 'قواعد پایه موج ۲، موج ۳ و هم‌پوشانی موج ۴ نقض نشده‌اند.'}`;
+    box.append(title,detail); host.appendChild(box);
+  };
+  if (result.candidates.length) result.candidates.forEach((x,i)=>add(i===0?'شمارش اصلی':`شمارش جایگزین ${i}`,x,i>0));
+  if (result.correction) add('سناریوی جایگزین اصلاحی',result.correction,true);
+  if (!result.candidates.length && !result.correction) { const p=document.createElement('p'); p.className='muted'; p.textContent='فعلاً شمارش معتبر یا جایگزین قابل‌نمایشی وجود ندارد؛ از تحمیل موج‌شماری خودداری شد.'; host.appendChild(p); }
+  const note=document.createElement('p'); note.className='muted'; note.textContent='محدودیت این نسخه: تشخیص پیوت از پنجره دو جلسه‌ای و آستانه ATR استفاده می‌کند؛ شمارش هفتگی/درجه بالاتر، موج‌های مورب و اصلاحات پیچیده هنوز به‌صورت کامل مدل نشده‌اند. نقاط پیوت با تأخیر تأیید می‌شوند و تاریخ پیوت با تاریخ قابل‌شناسایی‌شدن آن یکی نیست.'; host.appendChild(note);
+}
+
 function addWatch() {
   const symbol = $('watchInput').value.trim();
   if (!symbol || watchList.includes(symbol)) return;
