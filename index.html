@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.11</title>
+  <title>Smart Trader AI v6.2.12</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -152,7 +152,7 @@
 
   <section class="card" id="industryPanel">
     <h2>۱. بررسی و رتبه‌بندی شاخص صنایع</h2>
-    <p class="muted">ابتدا شاخص‌های صنعتی بورس و فرابورس از فهرست شاخص‌های TSETMC دریافت می‌شوند. شاخص‌های کل و منتخب از فهرست صنایع کنار گذاشته می‌شوند. مقدار/تغییر روز و زمان فید از snapshot شاخص دریافت می‌شود؛ بازده ۲۰/۶۰ جلسه و ساختار نهایی از کندل‌های کامل روزانه محاسبه می‌شوند و RSI موقت در صورت وجود فید امروز جدا نمایش داده می‌شود.</p>
+    <p class="muted">ابتدا شاخص‌های صنعتی بورس و فرابورس از فهرست شاخص‌های TSETMC دریافت می‌شوند. شاخص‌های کل و منتخب از فهرست صنایع کنار گذاشته می‌شوند. مقدار/تغییر روز و زمان فید از snapshot شاخص دریافت می‌شود؛ بازده ۲۰/۶۰ جلسه و ساختار نهایی از کندل‌های کامل روزانه محاسبه می‌شوند و RSI موقت در صورت وجود فید امروز جدا نمایش داده می‌شود. انتخاب دستی شاخص برای نمودار حفظ می‌شود و رتبه‌بندی خودکار فقط صنعت برتر را جداگانه اعلام می‌کند.</p>
     <button id="industryRefreshBtn" type="button" onclick="loadIndustryIndices()">دریافت شاخص صنایع</button>
     <button id="industryAutoRankBtn" type="button" onclick="rankAllIndustries()">تحلیل و رتبه‌بندی خودکار همه صنایع</button>
     <div id="industryRankStatus" class="status" aria-live="polite">پس از دریافت فهرست صنایع، تحلیل خودکار را اجرا کنید.</div>
@@ -325,7 +325,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.11 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.12 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات</small></p>
 </main>
 
 <script>
@@ -576,11 +576,13 @@ function drawMarketComparisonChart(commonRows) {
   const padding = Math.max(0.5, (maximum - minimum) * 0.12);
   const low = minimum - padding;
   const high = maximum + padding;
-  const left = 42, right = 12, top = 20, bottom = 25;
-  const plotWidth = width - left - right;
+  const left = 48, right = 64, top = 20, bottom = 25;
+  const plotWidth = Math.max(80, width - left - right);
   const plotHeight = height - top - bottom;
   const x = (i) => left + i / Math.max(1, rows.length - 1) * plotWidth;
   const y = (v) => top + (high - v) / Math.max(0.0001, high - low) * plotHeight;
+  context.direction = 'ltr';
+  context.textAlign = 'left';
   context.font = '10px Tahoma';
   for (let i = 0; i <= 4; i += 1) {
     const value = high - (high - low) * i / 4;
@@ -599,9 +601,17 @@ function drawMarketComparisonChart(commonRows) {
   drawSeries(equalSeries, '#46a6ff');
   context.fillStyle = '#f0f4fa'; context.fillText('شاخص کل', left + 5, 12);
   context.fillStyle = '#46a6ff'; context.fillText('هم‌وزن', left + 72, 12);
+  // Show the latest normalized values in a dedicated right gutter.
+  context.font = '10px Tahoma';
+  context.fillStyle = '#f0f4fa';
+  context.fillText(mainSeries[mainSeries.length - 1].toFixed(1), width - right + 7, y(mainSeries[mainSeries.length - 1]) + 3);
+  context.fillStyle = '#46a6ff';
+  context.fillText(equalSeries[equalSeries.length - 1].toFixed(1), width - right + 7, y(equalSeries[equalSeries.length - 1]) + 3);
   context.fillStyle = '#aab8ca';
+  context.textAlign = 'left';
   context.fillText(dateText(rows[0].dEven), left, height - 7);
-  context.fillText(dateText(rows[rows.length - 1].dEven), width - 105, height - 7);
+  context.textAlign = 'right';
+  context.fillText(dateText(rows[rows.length - 1].dEven), width - right, height - 7);
 }
 
 function archiveRows(payload) {
@@ -1652,8 +1662,10 @@ function drawIndustryRelativeChart(rows) {
   const values = data.map(x => x.value);
   let min = Math.min(...values, 100), max = Math.max(...values, 100);
   const pad = Math.max(1, (max - min) * .12); min -= pad; max += pad;
-  const left = 42, right = width - 12, top = 16, bottom = height - 28;
+  const left = 48, right = width - 72, top = 16, bottom = height - 28;
   const y = v => bottom - (v - min) / (max - min || 1) * (bottom - top);
+  ctx.direction = 'ltr';
+  ctx.textAlign = 'left';
   ctx.strokeStyle = '#52657d'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(left, y(100)); ctx.lineTo(right, y(100)); ctx.stroke();
   ctx.fillStyle = '#aab8ca'; ctx.font = '11px Tahoma'; ctx.fillText('۱۰۰', 7, y(100) - 4);
   ctx.strokeStyle = '#77e0a1'; ctx.lineWidth = 2; ctx.beginPath();
@@ -1662,9 +1674,13 @@ function drawIndustryRelativeChart(rows) {
     if (i === 0) ctx.moveTo(x, y(item.value)); else ctx.lineTo(x, y(item.value));
   });
   ctx.stroke();
-  ctx.fillStyle = '#aab8ca'; ctx.fillText(dateText(data[0].dEven), left, height - 7);
-  const lastLabel = dateText(data[data.length - 1].dEven);
-  ctx.fillText(lastLabel, Math.max(left, right - 75), height - 7);
+  const latest = data[data.length - 1].value;
+  ctx.fillStyle = '#77e0a1'; ctx.font = '11px Tahoma';
+  ctx.fillText(latest.toFixed(1), right + 8, y(latest) + 4);
+  ctx.fillStyle = '#aab8ca'; ctx.font = '10px Tahoma'; ctx.textAlign = 'left';
+  ctx.fillText(dateText(data[0].dEven), left, height - 7);
+  ctx.textAlign = 'right';
+  ctx.fillText(dateText(data[data.length - 1].dEven), right, height - 7);
 }
 
 function compareHistoryDateDiagnostics(industryHistory, marketHistory) {
@@ -1941,9 +1957,9 @@ async function rankAllIndustries() {
       const preview = failures.slice(0, 5).map(item => `${item.name}: ${item.reason}`).join(' | ');
       $('industryRankMeta').textContent += ` | نمونه خطاها: ${preview}`;
     }
-    // Keep the detail panel synchronized with the top eligible industry;
-    // otherwise a previously clicked industry can remain visible after reranking.
-    if (top?.row) await analyzeIndustryIndex(top.row);
+    // The automatic top industry is reported above, but must not overwrite
+    // the index explicitly selected by the user in the manual industry list.
+    window.autoTopIndustry = top?.row || null;
     return { results, eligible, top: top || null, failures };
   } catch (error) {
     setStatus('industryRankStatus', `رتبه‌بندی خودکار کامل نشد: ${error.message}`, 'danger');
@@ -1956,6 +1972,7 @@ async function rankAllIndustries() {
 async function analyzeIndustryIndex(row) {
   const code = String(row?.insCode ?? '');
   const name = String(row?.lVal30 || row?.lVal18AFC || 'شاخص صنعت');
+  window.manualIndustrySelection = { code, name };
   $('industryDetailMetrics').replaceChildren();
   setStatus('industryDetailStatus', `در حال دریافت تاریخچه ${name} و شاخص کل...`, 'warning');
   try {
