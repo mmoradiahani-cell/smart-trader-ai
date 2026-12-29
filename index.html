@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.25</title>
+  <title>Smart Trader AI v6.2.26</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -74,6 +74,13 @@
       background: #263b55;
     }
     .hidden { display: none; }
+    .pilot-output {
+      display:block; width:100%; min-height:230px; max-height:560px; overflow:auto;
+      white-space:pre-wrap; overflow-wrap:anywhere; direction:ltr; text-align:left;
+      color:#dce8f7; background:#0b1421; border:1px solid #34445a;
+      border-radius:9px; padding:12px; font:12px/1.65 Consolas,monospace;
+    }
+    .pilot-actions { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
     .status {
       margin: 10px 0;
       padding: 10px;
@@ -331,6 +338,7 @@
 
   <nav class="quick-nav" aria-label="دسترسی سریع به بخش‌های برنامه">
     <a href="#marketPanel">نمای کلی بازار</a>
+    <a href="#codalPilotPanel">پایلوت بنیادی</a>
     <a href="#industryPanel">صنایع</a>
     <a href="#autoScreenPanel">غربالگری</a>
     <a href="#symbolSearchPanel">جست‌وجوی نماد</a>
@@ -348,6 +356,23 @@
     <p class="success">اتصال مستقیم به API عمومی TSETMC</p>
     <p class="warning">اطلاعات در زمان اجرای تحلیل از API عمومی TSETMC دریافت می‌شود؛ تاریخچه شاخص‌ها و قیمت‌ها روزانه است و تصویر دیده‌بان ممکن است درون‌روزی باشد. پخش پیوسته قیمت و ارسال سفارش فعال نیست.</p>
     <small>تشخیص پول هوشمند و امتیازهای غربالگری مدل‌های احتمالی و آزمایشی‌اند و باید با آزمون تاریخی ارزیابی شوند؛ تحلیل کامل عددی صورت‌های مالی کدال هنوز در این نسخه پیاده‌سازی نشده است.</small>
+  </section>
+
+  <section class="card" id="codalPilotPanel">
+    <h2>پایلوت استخراج بنیادی — فولاد</h2>
+    <p class="muted">این بخش فقط برای آزمون مسیر دریافت گزارش‌های کدال و صورت‌های مالی است. به رتبه‌بندی، امتیاز غربالگری، انتخاب نماد یا هشدارهای فعلی دست نمی‌زند و هیچ داده آزمایشی را وارد تصمیم معاملاتی نمی‌کند.</p>
+    <div class="grid">
+      <div class="metric"><small>نماد آزمایشی</small><strong>فولاد</strong></div>
+      <div class="metric"><small>شناسه یکتای TSETMC</small><strong>46348559193224090</strong></div>
+      <div class="metric"><small>دامنه آزمون</small><strong>گزارش ماهانه + صورت‌ها</strong></div>
+    </div>
+    <div class="pilot-actions">
+      <button id="codalPilotRunBtn" type="button" onclick="runCodalPilot()">اجرای آزمایش دریافت گزارش</button>
+      <button id="codalPilotCopyBtn" type="button" onclick="copyCodalPilotReport()">کپی گزارش آزمایش</button>
+    </div>
+    <div id="codalPilotStatus" class="status" aria-live="polite">آزمایش هنوز اجرا نشده است. با اجرای آن، فقط درخواست‌های خواندنی به TSETMC و در صورت امکان کدال ارسال می‌شود.</div>
+    <pre id="codalPilotOutput" class="pilot-output">در انتظار اجرای آزمایش...</pre>
+    <small class="muted">نکته: مسیرهای TSETMC و کدال APIهای عمومیِ بدون تضمین پایداری‌اند. خطای دسترسی یا CORS به معنی نبود گزارش نیست؛ فقط یعنی مرورگر نتوانسته آن مسیر را در این اجرا بخواند.</small>
   </section>
 
   <section class="card" id="marketHoursPanel">
@@ -629,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.25 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.26 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -5828,6 +5853,195 @@ async function enrichWithMoneyFlow(candidate) {
     smartEligible,
     smartReason: smartEligible ? 'ورود پول حقیقی در ۳ و ۵ جلسه و قدرت خریدار مناسب' : 'شرط جریان پول/قدرت خریدار کامل نیست'
   };
+}
+
+function codalPilotFirst(obj, names) {
+  if (!obj || typeof obj !== 'object') return null;
+  for (const name of names) {
+    if (obj[name] !== undefined && obj[name] !== null && obj[name] !== '') return obj[name];
+  }
+  return null;
+}
+
+function codalPilotCompactShape(value) {
+  if (Array.isArray(value)) {
+    return { type: 'array', length: value.length, firstItemKeys: value[0] && typeof value[0] === 'object' ? Object.keys(value[0]).slice(0, 35) : [], firstItemType: value.length ? typeof value[0] : 'empty' };
+  }
+  if (value && typeof value === 'object') {
+    const keys = Object.keys(value);
+    const nested = {};
+    for (const key of keys.slice(0, 20)) {
+      const item = value[key];
+      if (Array.isArray(item)) nested[key] = { type: 'array', length: item.length, firstItemKeys: item[0] && typeof item[0] === 'object' ? Object.keys(item[0]).slice(0, 20) : [] };
+      else if (item && typeof item === 'object') nested[key] = { type: 'object', keys: Object.keys(item).slice(0, 20) };
+      else nested[key] = typeof item;
+    }
+    return { type: 'object', keys, nested };
+  }
+  return { type: typeof value, preview: String(value).slice(0, 500) };
+}
+
+function codalPilotExtractSerial(text) {
+  const source = String(text || '').replace(/&amp;/g, '&');
+  const fromDecision = source.match(/LetterSerial=([^&"'<>\s]+)/i);
+  if (fromDecision) return fromDecision[1];
+  const fromExcel = source.match(/\/GetAll\/([^/"'<>\s]+)\//i);
+  return fromExcel ? fromExcel[1] : '';
+}
+
+function codalPilotTablePreview(htmlText) {
+  const doc = new DOMParser().parseFromString(String(htmlText || ''), 'text/html');
+  const tables = Array.from(doc.querySelectorAll('table'));
+  return {
+    tableCount: tables.length,
+    title: String(doc.title || '').slice(0, 160),
+    preview: tables.slice(0, 4).map((table, index) => ({
+      index: index + 1,
+      rowCount: table.rows.length,
+      columnCounts: Array.from(table.rows).slice(0, 8).map(row => row.cells.length),
+      rows: Array.from(table.rows).slice(0, 7).map(row => Array.from(row.cells).slice(0, 9).map(cell => String(cell.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 90)))
+    }))
+  };
+}
+
+async function codalPilotFetchText(url, timeoutMs = 16000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { method: 'GET', cache: 'no-store', signal: controller.signal, headers: { Accept: 'application/json, text/html, */*' } });
+    const text = await response.text();
+    if (!response.ok) throw new Error(`HTTP ${response.status}: ${text.slice(0, 180)}`);
+    return { status: response.status, contentType: response.headers.get('content-type') || '', text };
+  } catch (error) {
+    if (error.name === 'AbortError') throw new Error('مهلت درخواست تمام شد');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runCodalPilot() {
+  const runButton = $('codalPilotRunBtn');
+  const status = $('codalPilotStatus');
+  const output = $('codalPilotOutput');
+  if (!runButton || !status || !output) return;
+  runButton.disabled = true;
+  status.textContent = 'در حال دریافت داده‌های فولاد؛ این آزمایش چند درخواست محدود و فقط‌خواندنی دارد...';
+  output.textContent = 'شروع آزمایش...';
+  const report = {
+    pilot: 'Smart Trader AI — Codal pilot',
+    version: 'v6.2.26-codal-pilot',
+    symbol: 'فولاد',
+    insCode: '46348559193224090',
+    executedAt: new Date().toISOString(),
+    note: 'این خروجی تشخیصی است؛ تا زمان تطبیق با گزارش اصلی وارد امتیاز بنیادی یا رتبه‌بندی نمی‌شود.',
+    checks: {}
+  };
+  try {
+    // A) TSETMC prepared notices: existing discovery route, expanded to 100 rows for this isolated test.
+    let preparedPayload;
+    try {
+      preparedPayload = await api('/Codal/GetPreparedDataByInsCode/100/46348559193224090', 20000);
+      const preparedRows = responseArray(preparedPayload, ['preparedData']);
+      const mapped = preparedRows.map(item => ({
+        title: String(codalPilotFirst(item, ['title', 'letterTitle', 'tseTitle', 'letterName', 'reportTitle']) || ''),
+        publishDate: String(codalPilotFirst(item, ['publishDateTime_DEven', 'publishDateTime_Gregorian', 'publishDateTime', 'sentDateTime_Gregorian', 'sentDateTime', 'dEven']) || ''),
+        tracingNo: String(codalPilotFirst(item, ['tracingNo', 'TracingNo', 'tracingNO']) || ''),
+        hasExcel: codalPilotFirst(item, ['hasExcelReport', 'hasExcel']),
+        hasPdf: codalPilotFirst(item, ['hasPDFReport', 'hasPdfReport', 'hasPdf']),
+        raw: item
+      }));
+      const monthly = mapped.filter(row => /گزارش فعالیت ماهانه|فعالیت ماهانه/.test(normalizeFaText(row.title)))
+        .sort((a, b) => String(b.publishDate).localeCompare(String(a.publishDate)));
+      const latest = monthly[0] || mapped[0] || null;
+      report.checks.preparedData = {
+        ok: true, recordCount: mapped.length,
+        latestMonthlyReport: latest ? { title: latest.title, publishDate: latest.publishDate, tracingNo: latest.tracingNo, hasExcel: latest.hasExcel, hasPdf: latest.hasPdf } : null,
+        recentTitles: mapped.slice(0, 12).map(({ title, publishDate, tracingNo, hasExcel, hasPdf }) => ({ title, publishDate, tracingNo, hasExcel, hasPdf })),
+        firstRecordKeys: preparedRows[0] && typeof preparedRows[0] === 'object' ? Object.keys(preparedRows[0]) : []
+      };
+      report._latestTracingNo = latest?.tracingNo || '';
+    } catch (error) {
+      report.checks.preparedData = { ok: false, error: error.message };
+    }
+
+    // B) Experimental statement selectors. These calls are diagnostic only; their semantics must be proven from payloads.
+    const selectors = ['6/6/0', '6/6/1', '6/6/2', '6/8/-1'];
+    report.checks.statementContent = [];
+    for (const selector of selectors) {
+      try {
+        const payload = await api(`/Codal/GetStatementContentByInsCode/${selector}/46348559193224090`, 18000);
+        report.checks.statementContent.push({ selector, ok: true, shape: codalPilotCompactShape(payload), preview: JSON.stringify(payload).slice(0, 2600) });
+      } catch (error) {
+        report.checks.statementContent.push({ selector, ok: false, error: error.message });
+      }
+      await sleep(250);
+    }
+
+    // C) Attachment metadata via TSETMC, if a tracing number was received.
+    const tracingNo = report._latestTracingNo;
+    if (tracingNo) {
+      try {
+        const attachmentPayload = await api(`/Codal/GetFileAttachmentByTracingNo/${encodeURIComponent(tracingNo)}`, 18000);
+        const attachments = responseArray(attachmentPayload, ['fileAttachment', 'attachments']);
+        report.checks.attachments = { ok: true, shape: codalPilotCompactShape(attachmentPayload), items: attachments.slice(0, 12).map(item => ({ id: item.id, fileName: item.fileName, fileExtension: item.fileExtension, rowOrder: item.rowOrder })) };
+      } catch (error) {
+        report.checks.attachments = { ok: false, error: error.message };
+      }
+
+      // D) TracingNo -> LetterSerial bridge. This may fail because of CORS, network policy, or Codal anti-bot limits.
+      try {
+        const searchUrl = `https://search.codal.ir/api/search/v2/q?TracingNo=${encodeURIComponent(tracingNo)}`;
+        const codalSearch = await codalPilotFetchText(searchUrl, 16000);
+        const serial = codalPilotExtractSerial(codalSearch.text);
+        report.checks.codalSearch = { ok: true, status: codalSearch.status, contentType: codalSearch.contentType, responsePreview: codalSearch.text.slice(0, 1400), letterSerialFound: Boolean(serial) };
+        if (serial) {
+          report._letterSerial = serial;
+          try {
+            const excelUrl = `https://excel.codal.ir/service/Excel/GetAll/${serial}/0`;
+            const excel = await codalPilotFetchText(excelUrl, 22000);
+            const tablePreview = codalPilotTablePreview(excel.text);
+            report.checks.excelReport = { ok: true, status: excel.status, contentType: excel.contentType, bytesAsText: excel.text.length, looksLikeHtml: /<html|<table/i.test(excel.text.slice(0, 2000)), tablePreview };
+          } catch (error) {
+            report.checks.excelReport = { ok: false, error: error.message };
+          }
+        }
+      } catch (error) {
+        report.checks.codalSearch = { ok: false, error: error.message, explanation: 'این خطا می‌تواند ناشی از CORS، محدودیت شبکه/جغرافیایی یا حفاظت ضدربات کدال باشد؛ به معنی نبود گزارش نیست.' };
+      }
+    } else {
+      report.checks.attachments = { ok: false, skipped: true, reason: 'در پاسخ preparedData شناسه TracingNo پیدا نشد.' };
+      report.checks.codalSearch = { ok: false, skipped: true, reason: 'برای جست‌وجوی کدال به TracingNo نیاز است.' };
+    }
+
+    delete report._latestTracingNo;
+    delete report._letterSerial;
+    const successes = Object.values(report.checks).filter(value => value && value.ok).length;
+    const statementSuccess = (report.checks.statementContent || []).filter(value => value.ok).length;
+    report.summary = `موفقیت: ${successes} بخش؛ پاسخ‌های statement: ${statementSuccess} از ${selectors.length}. این نتیجه فقط تشخیص مسیر است و به‌تنهایی صحت محاسبات بنیادی را ثابت نمی‌کند.`;
+    output.textContent = JSON.stringify(report, null, 2);
+    status.textContent = report.summary;
+    status.className = `status ${report.checks.preparedData?.ok ? 'success' : 'warning'}`;
+  } catch (error) {
+    report.fatalError = error.message || String(error);
+    output.textContent = JSON.stringify(report, null, 2);
+    status.textContent = `آزمایش با خطای غیرمنتظره متوقف شد: ${report.fatalError}`;
+    status.className = 'status danger';
+  } finally {
+    runButton.disabled = false;
+  }
+}
+
+async function copyCodalPilotReport() {
+  const output = $('codalPilotOutput');
+  const status = $('codalPilotStatus');
+  if (!output) return;
+  try {
+    await navigator.clipboard.writeText(output.textContent || '');
+    if (status) status.textContent = 'گزارش آزمایش کپی شد.';
+  } catch (_) {
+    if (status) status.textContent = 'کپی خودکار در این مرورگر مجاز نیست؛ متن گزارش را از کادر انتخاب و کپی کنید.';
+  }
 }
 
 function extractCodalMeta(payload) {
