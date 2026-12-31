@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.40</title>
+  <title>Smart Trader AI v6.2.41</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.40 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.41 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6607,7 +6607,12 @@ function codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, document
 
       let cashFlowSignals = null;
       if (definition.key === 'cash_flows') {
-        cashFlowSignals = {
+        // First use exact/flexible statement labels. If PDF.js has fragmented
+        // row labels, use compact semantic anchors observed in the extracted
+        // cash-flow table. The fallback is intentionally strict: at least two
+        // activity categories plus BOTH opening and closing cash-balance rows.
+        const compact = page.compact;
+        const exactSignals = {
           operating: groupHasSignal(page.text, cashFlowSignalGroups.operating),
           investing: groupHasSignal(page.text, cashFlowSignalGroups.investing),
           financing: groupHasSignal(page.text, cashFlowSignalGroups.financing),
@@ -6615,6 +6620,26 @@ function codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, document
           cashOpening: groupHasSignal(page.text, cashFlowSignalGroups.cashOpening),
           cashClosing: groupHasSignal(page.text, cashFlowSignalGroups.cashClosing)
         };
+        const compactSignals = {
+          operating: compact.includes('عملیاتی') && (
+            compact.includes('جریاننقد') || compact.includes('نقدحاصلازعملیات')
+          ),
+          investing: compact.includes('سرمایهگذاری') && compact.includes('نقد'),
+          financing: compact.includes('تامینمالی') && compact.includes('نقد'),
+          cashChange: compact.includes('خالصکاهشافزایش') || compact.includes('خالصافزایشکاهش'),
+          cashOpening: compact.includes('ماندهموجودینقددرابتدایدوره')
+            || compact.includes('وجه نقد ابتدای دوره'.replace(/\\s/g, '')),
+          cashClosing: compact.includes('ماندهموجودینقددرپایاندوره')
+            || compact.includes('وجه نقد پایان دوره'.replace(/\\s/g, ''))
+        };
+        cashFlowSignals = Object.fromEntries(
+          Object.keys(exactSignals).map(key => [key, exactSignals[key] || compactSignals[key]])
+        );
+        cashFlowSignals.signalSource = Object.keys(exactSignals)
+          .filter(key => exactSignals[key]).length
+          ? 'exact_or_flexible_label'
+          : 'compact_semantic_fallback';
+        cashFlowSignals.compactSignalDetails = compactSignals;
         cashFlowSignals.activityCategoryCount = [
           cashFlowSignals.operating,
           cashFlowSignals.investing,
@@ -7031,7 +7056,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.40-codal-cashflow-diagnostics',
+    version: 'v6.2.41-codal-cashflow-semantic-signature',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
