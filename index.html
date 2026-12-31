@@ -1,11 +1,11 @@
-                <!doctype html>
+                 <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.54</title>
+  <title>Smart Trader AI v6.2.55</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.54 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.55 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6812,7 +6812,9 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
               viewportX: Number.isFinite(sourceItem?.viewportX) ? sourceItem.viewportX : null,
               viewportY: Number.isFinite(sourceItem?.viewportY) ? sourceItem.viewportY : null,
               viewportCenterX: Number.isFinite(sourceItem?.viewportCenterX) ? sourceItem.viewportCenterX : null,
-              viewportCenterY: Number.isFinite(sourceItem?.viewportCenterY) ? sourceItem.viewportCenterY : null
+              viewportCenterY: Number.isFinite(sourceItem?.viewportCenterY) ? sourceItem.viewportCenterY : null,
+              viewportRightX: Number.isFinite(sourceItem?.viewportBounds?.right) ? sourceItem.viewportBounds.right : null,
+              viewportBounds: sourceItem?.viewportBounds || null
             };
           }),
           itemCount: cluster.items.length,
@@ -6851,6 +6853,9 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
         if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
         for (const date of dates) anchors.push({
           date, x, y, rawX: Number(item.x), rawY: Number(item.y),
+          viewportCenterX: item.viewportCenterX !== null && item.viewportCenterX !== undefined && Number.isFinite(Number(item.viewportCenterX)) ? Number(item.viewportCenterX) : null,
+          viewportRightX: item.viewportBounds?.right !== null && item.viewportBounds?.right !== undefined && Number.isFinite(Number(item.viewportBounds.right)) ? Number(item.viewportBounds.right) : null,
+          viewportBounds: item.viewportBounds || null,
           text: String(item.text || '').slice(0, 180)
         });
       }
@@ -6967,15 +6972,35 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
           const aligned = Boolean(nearest && nearest.deltaX <= 48 && (gap === null || gap >= 8));
           const current = aligned && expectedKey
             ? String(nearest.date).replace(/\D/g, '') === expectedKey : false;
+          const numericCenterX = coordinate.viewportCenterX !== null && coordinate.viewportCenterX !== undefined
+            && Number.isFinite(Number(coordinate.viewportCenterX)) ? Number(coordinate.viewportCenterX) : null;
+          const numericRightX = coordinate.viewportRightX !== null && coordinate.viewportRightX !== undefined
+            && Number.isFinite(Number(coordinate.viewportRightX)) ? Number(coordinate.viewportRightX) : null;
+          const centerRanked = numericCenterX === null ? [] : anchors.map(anchor => ({
+            date: anchor.date,
+            deltaX: anchor.viewportCenterX !== null && anchor.viewportCenterX !== undefined && Number.isFinite(Number(anchor.viewportCenterX))
+              ? Math.abs(Number(anchor.viewportCenterX) - numericCenterX) : null
+          })).filter(item => Number.isFinite(item.deltaX)).sort((a, b) => a.deltaX - b.deltaX);
+          const rightEdgeRanked = numericRightX === null ? [] : anchors.map(anchor => ({
+            date: anchor.date,
+            deltaX: anchor.viewportRightX !== null && anchor.viewportRightX !== undefined && Number.isFinite(Number(anchor.viewportRightX))
+              ? Math.abs(Number(anchor.viewportRightX) - numericRightX) : null
+          })).filter(item => Number.isFinite(item.deltaX)).sort((a, b) => a.deltaX - b.deltaX);
           return {
             rawValue: row.rawValues[index] ?? null,
             value: row.values[index] ?? null,
             rawX: coordinate.x,
             viewportX: numericX,
+            numericCenterX,
+            numericRightX,
             matchedPeriodDate: aligned ? nearest.date : null,
             periodRoleCandidate: aligned ? (current ? 'current_period_candidate' : 'comparative_period_candidate') : 'unmapped_or_ambiguous',
             nearestHeaderDeltaX: nearest?.deltaX ?? null,
             competingHeaderDeltaX: second?.deltaX ?? null,
+            nearestHeaderCenterDate: centerRanked[0]?.date ?? null,
+            nearestHeaderCenterDeltaX: centerRanked[0]?.deltaX ?? null,
+            nearestHeaderRightEdgeDate: rightEdgeRanked[0]?.date ?? null,
+            nearestHeaderRightEdgeDeltaX: rightEdgeRanked[0]?.deltaX ?? null,
             geometryOnly: true,
             mappingVerified: false
           };
@@ -6997,6 +7022,21 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
         pageGeometry: layoutPageMeta.get(pageNumber) || null,
         headerAnchors: anchors,
         headerAnchorSelectionDiagnostics: anchorSelection.diagnostics,
+        columnAlignmentEvidence: anchors.map(anchor => {
+          const values = mappedRows.flatMap(row => row.values).filter(value =>
+            value.nearestHeaderCenterDate === anchor.date || value.nearestHeaderRightEdgeDate === anchor.date
+          );
+          return {
+            date: anchor.date,
+            headerLeftX: anchor.x,
+            headerCenterX: anchor.viewportCenterX,
+            headerRightX: anchor.viewportRightX,
+            numericItemsNearestByCenter: values.filter(value => value.nearestHeaderCenterDate === anchor.date).length,
+            numericItemsNearestByRightEdge: values.filter(value => value.nearestHeaderRightEdgeDate === anchor.date).length,
+            diagnosticOnly: true
+          };
+        }),
+        columnAlignmentInterpretation: 'left-edge, text-center, and right-edge proximity are parallel geometric clues only; table semantics and period mapping remain unverified',
         mappedRowCount: mappedRows.length,
         rows: mappedRows,
         interpretation: 'period header proximity in viewport coordinates; diagnostic evidence only, not verified column semantics',
@@ -8078,7 +8118,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.54-codal-financing-alternative-unified-inventory',
+    version: 'v6.2.55-codal-period-column-alignment-evidence',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
