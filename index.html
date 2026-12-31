@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.66</title>
+  <title>Smart Trader AI v6.2.67</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.66 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.67 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -7999,6 +7999,14 @@ function codalPilotScanOpeningScopeCaptions(scopeEvidenceSources = [], pageLimit
         if (openingCaptionPosition) {
           const start = Math.max(0, match.index - 180);
           const end = Math.min(pageText.length, match.index + match[0].length + 320);
+          const captionSnippet = pageText.slice(start, end).replace(/\s+/g, ' ').trim();
+          const compactCaptionSnippet = codalPilotCompactPdfText(captionSnippet);
+          const coreStatementsCompanyReference = compactCaptionSnippet.includes(
+            codalPilotCompactPdfText('صورت های مالی اساسی شرکت')
+          );
+          const interimStatementReference = compactCaptionSnippet.includes(
+            codalPilotCompactPdfText('صورت های مالی میان دوره ای')
+          );
           financialStatementCaptionCandidates.push({
             captionType: definition.captionType,
             phrase: definition.phrase,
@@ -8006,7 +8014,17 @@ function codalPilotScanOpeningScopeCaptions(scopeEvidenceSources = [], pageLimit
             pageCharacterOffset: match.index,
             offsetBasis: 'normalized_pdf_text',
             sourceMethod,
-            snippet: pageText.slice(start, end).replace(/\s+/g, ' ').trim(),
+            snippet: captionSnippet,
+            contextClassification: coreStatementsCompanyReference
+              ? 'core_financial_statements_company_reference_not_scope'
+              : (interimStatementReference
+                ? 'interim_financial_statement_title_not_scope'
+                : 'generic_financial_statement_caption_scope_undetermined'),
+            scopeNeutralReason: coreStatementsCompanyReference
+              ? 'عبارت صورت های مالی اساسی شرکت نوع مجموعه صورت ها را توصیف می کند و به تنهایی مستقل یا تلفیقی بودن را مشخص نمی کند.'
+              : (interimStatementReference
+                ? 'عنوان میان دوره ای نوع دوره گزارش را مشخص می کند، نه مستقل یا تلفیقی بودن آن را.'
+                : 'عنوان عمومی صورت مالی برای تعیین دامنه مستقل یا تلفیقی کافی نیست.'),
             scopeType: 'not_determined_by_generic_caption',
             scopeVerified: false,
             diagnosticOnly: true
@@ -8066,6 +8084,7 @@ function codalPilotScanOpeningScopeCaptions(scopeEvidenceSources = [], pageLimit
         reconstructedRowCount: rows.length,
         reconstructedTextLength: reconstructedText.length,
         normalizedReconstructedTextLength: codalPilotNormalizePdfText(reconstructedText).length,
+        normalizedReconstructedPreview: codalPilotNormalizePdfText(reconstructedText).slice(0, 1800),
         normalizationAppliedForMatching: true,
         scopeCandidateCount: candidates.length - beforeScopeCandidates,
         genericCaptionCandidateCount: financialStatementCaptionCandidates.length - beforeCaptionCandidates,
@@ -8638,7 +8657,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.66-codal-presentation-form-normalized-scope-caption-diagnostics',
+    version: 'v6.2.67-codal-normalized-caption-context-evidence',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
