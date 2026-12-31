@@ -1,11 +1,11 @@
-               <!doctype html>
+                <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.52</title>
+  <title>Smart Trader AI v6.2.53</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.52 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.53 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6566,6 +6566,10 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
     const pages = section?.detectedPages || [];
     const candidates = [];
     const rejectedSemanticRows = [];
+    // Keep every numeric visual-row alternative for the financing-activity
+    // label. The legacy selected candidate remains unchanged; alternatives
+    // are exposed only to diagnose duplicate/ambiguous rows on the PDF page.
+    const financingRowAlternatives = [];
     for (const pageNumber of pages) {
       const pageText = pageMap.get(pageNumber) || '';
       const lines = layoutMap.get(pageNumber) || [];
@@ -6591,8 +6595,34 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
           const amounts = amountsFromVisualLine(line);
           if (!amounts.length) continue;
           // Values are taken only from the same coordinate-derived visual row.
-          // Exclude the explicit before-financing subtotal so the actual
-          // financing-activity row can be considered next.
+          // For financing cash flow, retain all matching rows as diagnostics:
+          // a first-match rule can hide a second competing row with the same
+          // semantic label. This does not change the legacy selected candidate.
+          if (type === 'cash_flows' && key === 'financingCashFlow') {
+            const compactEvidence = codalPilotCompactPdfText(lineText);
+            financingRowAlternatives.push({
+              page: pageNumber,
+              sourceY: Number(line.y),
+              matchedAlias,
+              rawValues: amounts.map(item => item.raw),
+              values: amounts.map(item => item.value),
+              valueCount: amounts.length,
+              rowEvidence: lineText.slice(0, 900),
+              horizontalBounds: line.bounds || null,
+              semanticHints: {
+                mentionsFinancing: compactEvidence.includes('تامینمالی') || compactEvidence.includes('تامينمالي'),
+                mentionsBefore: compactEvidence.includes('قبل'),
+                mentionsAfter: compactEvidence.includes('بعد'),
+                mentionsNetFlow: compactEvidence.includes('جریانخالص') || compactEvidence.includes('خالصوجه'),
+                mentionsCashInflow: compactEvidence.includes('ورودنقد'),
+                mentionsCashOutflow: compactEvidence.includes('خروجنقد')
+              },
+              diagnosticOnly: true,
+              selectionEffect: 'none'
+            });
+            if (!selected) selected = { line, lineText, amounts, matchedAlias };
+            continue;
+          }
           selected = { line, lineText, amounts, matchedAlias };
           break;
         }
@@ -6623,7 +6653,11 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
       selectionDiagnostics: {
         rejectedSemanticRows: rejectedSemanticRows.slice(0, 30),
         rejectedSemanticRowCount: rejectedSemanticRows.length,
-        diagnosticOnly: true
+        financingRowAlternativeCount: financingRowAlternatives.length,
+        financingRowAlternatives: financingRowAlternatives.slice(0, 40),
+        financingAlternativeCaptureComplete: financingRowAlternatives.length <= 40,
+        diagnosticOnly: true,
+        note: 'تمام ردیف‌های عدددار منطبق با عنوان جریان تأمین مالی ثبت می‌شوند؛ این فهرست فقط برای بررسی دستی است و هیچ نامزد یا مقدار منتخب قبلی را تغییر نمی‌دهد.'
       },
       diagnosticOnly: true,
       status: candidates.length ? 'visual_row_numeric_candidates_manual_validation_required' : 'no_same_visual_row_numeric_candidates_found'
@@ -8010,7 +8044,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.52-codal-period-header-row-selection',
+    version: 'v6.2.53-codal-financing-row-alternatives-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
