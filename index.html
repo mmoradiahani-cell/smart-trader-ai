@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.69</title>
+  <title>Smart Trader AI v6.2.70</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.69 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.70 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -8472,6 +8472,15 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], l
     note: 'ذکر واژه در کل PDF ممکن است در متن تفسیری یا ارجاع به صورت‌های دیگر باشد؛ این شواهد به‌تنهایی مستقل/تلفیقی یا حسابرسی را تعیین نمی‌کنند.'
   };
 
+  const documentMetadataEvidenceMatrix = codalPilotBuildDocumentMetadataEvidenceMatrix({
+    expectedNotice,
+    documentRole,
+    fileName,
+    expectedPeriod,
+    auditStatusFromNotice,
+    scopeEvidenceDiagnostics
+  });
+
   const labels = [
     'صورت وضعیت مالی', 'صورت سود و زیان', 'سود و زیان جامع', 'صورت جریان وجوه نقد',
     'صورت تغییرات در حقوق مالکانه', 'درآمدهای عملیاتی', 'بهای تمام شده درآمدهای عملیاتی',
@@ -8541,6 +8550,7 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], l
     consolidationClues,
     companyRoleMentions,
     scopeEvidenceDiagnostics,
+    documentMetadataEvidenceMatrix,
     financialLineItemEvidenceCount: financialLineItemEvidence.length,
     financialLineItemEvidence,
     numericalExtraction,
@@ -8554,6 +8564,126 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], l
         : 'insufficient_or_inconsistent_content_clues'),
     manualReviewRequired: true,
     verificationLimit: 'این مرحله فقط سرنخ‌های محتوا را می‌سنجد؛ وضعیت مستقل/تلفیقی، اصلاحیه، کامل بودن صورت‌ها و تطبیق عددی هنوز نیازمند بررسی جداگانه است.'
+  };
+}
+
+
+function codalPilotBuildDocumentMetadataEvidenceMatrix({
+  expectedNotice,
+  documentRole,
+  fileName,
+  expectedPeriod,
+  auditStatusFromNotice,
+  scopeEvidenceDiagnostics
+}) {
+  const normalizeCompact = value => String(value || '')
+    .normalize('NFKC')
+    .replace(/[\u200c\u200f\u202a-\u202e]/g, '')
+    .replace(/[يى]/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/[ـ\s]/g, '');
+  const titleCompact = normalizeCompact(expectedNotice?.title || '');
+  const titleHasConsolidated = titleCompact.includes('تلفیقی');
+  const titleHasSeparate = /جداگانه|منفرد|مستقل/.test(titleCompact);
+  const noticeScopeStatusFromTitle = titleHasConsolidated && titleHasSeparate
+    ? 'conflicting_consolidated_and_separate_terms_in_notice_title_manual_review'
+    : (titleHasConsolidated
+      ? 'consolidated_stated_in_notice_title_not_pdf_verification'
+      : (titleHasSeparate
+        ? 'separate_or_standalone_stated_in_notice_title_not_pdf_verification'
+        : 'not_stated_in_notice_title'));
+
+  const evidence = scopeEvidenceDiagnostics || {};
+  const counts = evidence.mentionCounts || {};
+  const context = evidence.scopeContextInterpretation || {};
+  const opening = evidence.openingPageScopeCaptionDiagnostics || {};
+  const consolidatedCount = Number(counts.consolidated || 0);
+  const separateCount = Number(counts.separate || 0);
+  const companyMainCount = Number(counts.company_main || 0);
+  const explicitCaptionCount = Number(
+    context.openingPageScopeCaptionCandidateCount ??
+    opening.candidateCount ??
+    0
+  );
+  const statementCaptionCount = Number(context.financialStatementScopeCaptionCandidateCount || 0);
+  const subsidiaryGroupCount = Number(context.subsidiaryOrGroupConsolidationReferenceCount || 0);
+
+  let pdfScopeEvidenceStatus = 'scope_mentions_require_manual_review';
+  if (explicitCaptionCount > 0 || statementCaptionCount > 0) {
+    pdfScopeEvidenceStatus = 'financial_statement_scope_caption_candidates_manual_review';
+  } else if (subsidiaryGroupCount > 0 && separateCount === 0) {
+    pdfScopeEvidenceStatus = 'subsidiary_or_group_references_only_not_document_scope';
+  } else if (consolidatedCount === 0 && separateCount === 0) {
+    pdfScopeEvidenceStatus = companyMainCount > 0
+      ? 'company_main_mentions_only_scope_not_established'
+      : 'no_explicit_consolidated_or_separate_scope_phrase_found_in_pdf_text';
+  }
+
+  const pdfAuditMentionCounts = evidence.pdfAuditMentionCounts || {};
+  const auditedCount = Number(pdfAuditMentionCounts.audited || 0);
+  const unauditedCount = Number(pdfAuditMentionCounts.unaudited || 0);
+  const auditContext = context.auditContextInterpretationStatus || 'not_available';
+  let pdfAuditEvidenceStatus = 'audit_wording_found_manual_review_required';
+  if (auditedCount === 0 && unauditedCount === 0) {
+    pdfAuditEvidenceStatus = 'no_audit_wording_found_in_pdf_text';
+  } else if (
+    auditContext === 'future_or_later_audit_reference_only_not_current_document_audit_status' ||
+    (Number(context.futureAuditReferenceCount || 0) > 0 && Number(context.otherAuditReferenceCount || 0) === 0)
+  ) {
+    pdfAuditEvidenceStatus = 'future_or_later_audit_reference_only_current_pdf_status_unknown';
+  }
+
+  let noticePdfAuditRelationship = 'notice_and_pdf_audit_evidence_require_separate_review';
+  if (auditStatusFromNotice === 'unaudited' && pdfAuditEvidenceStatus === 'no_audit_wording_found_in_pdf_text') {
+    noticePdfAuditRelationship = 'notice_title_declares_unaudited_pdf_text_has_no_audit_wording_not_a_conflict_but_pdf_status_unverified';
+  } else if (auditStatusFromNotice === 'unaudited' && pdfAuditEvidenceStatus === 'future_or_later_audit_reference_only_current_pdf_status_unknown') {
+    noticePdfAuditRelationship = 'notice_title_declares_unaudited_pdf_only_mentions_later_audited_statements_not_a_conflict';
+  } else if (
+    auditStatusFromNotice === 'not_stated_in_notice_title' &&
+    pdfAuditEvidenceStatus === 'no_audit_wording_found_in_pdf_text'
+  ) {
+    noticePdfAuditRelationship = 'neither_notice_title_nor_pdf_text_states_audit_status';
+  }
+
+  return {
+    notice: {
+      symbol: expectedNotice?.symbol || null,
+      issuerName: expectedNotice?.issuerName || null,
+      title: expectedNotice?.title || null,
+      tracingNo: expectedNotice?.tracingNo || null,
+      mainTableRowID: expectedNotice?.mainTableRowID || null,
+      publicationDate: expectedNotice?.publishDateGregorian || expectedNotice?.publishDateDEven || null,
+      periodEndFromNoticeTitle: expectedPeriod || null,
+      scopeStatusFromTitle: noticeScopeStatusFromTitle,
+      auditStatusFromTitle: auditStatusFromNotice || 'not_stated_in_notice_title'
+    },
+    pdf: {
+      fileName: fileName || null,
+      documentRole: documentRole || 'unknown_pdf_role',
+      scopeEvidenceStatus: pdfScopeEvidenceStatus,
+      scopeMentionCounts: {
+        consolidated: consolidatedCount,
+        separate: separateCount,
+        companyMain: companyMainCount
+      },
+      explicitOpeningScopeCaptionCandidateCount: explicitCaptionCount,
+      financialStatementScopeCaptionCandidateCount: statementCaptionCount,
+      subsidiaryOrGroupConsolidationReferenceCount: subsidiaryGroupCount,
+      auditEvidenceStatus: pdfAuditEvidenceStatus,
+      auditMentionCounts: {
+        audited: auditedCount,
+        unaudited: unauditedCount
+      },
+      auditContextInterpretationStatus: auditContext
+    },
+    relationship: {
+      noticePdfAuditRelationship,
+      scopeAndAuditDimensionsRemainIndependent: true
+    },
+    scopeVerified: false,
+    auditStatusVerified: false,
+    diagnosticOnly: true,
+    note: 'وضعیت درج‌شده در عنوان اطلاعیه، متن PDF اصلی و گزارش تفسیری جداگانه ثبت می‌شود. هیچ‌یک جایگزین دیگری نیست و نبود عبارت در PDF به‌معنای اثبات وضعیت مستقل/تلفیقی یا حسابرسی نیست.'
   };
 }
 
@@ -8826,7 +8956,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.69-codal-attachment-index-disagreement-diagnostics',
+    version: 'v6.2.70-codal-notice-pdf-metadata-provenance-matrix',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -9232,6 +9362,25 @@ async function runCodalPilot() {
     const balanceSheetPeriodsWithGeometryAgreement = balanceSheetDiagnostics.reduce((sum, item) =>
       sum + (item.periods || []).filter(period => period.requiredRowsMappedWithIndependentGeometryAgreement).length, 0
     );
+    const documentMetadataMatrices = (report.checks.attachments?.items || [])
+      .map(row => ({
+        attachmentId: row.id ?? null,
+        fileName: row.fileName || '',
+        matrix: row.pdfExtraction?.evidence?.documentMetadataEvidenceMatrix || null
+      }))
+      .filter(item => item.matrix);
+    const primaryDocumentMetadata = documentMetadataMatrices.find(item =>
+      item.matrix.pdf?.documentRole === 'financial_statements_document'
+    ) || null;
+    const supplementaryDocumentMetadata = documentMetadataMatrices.find(item =>
+      item.matrix.pdf?.documentRole === 'interpretive_performance_report'
+    ) || null;
+    report.checks.documentMetadataEvidenceSummary = {
+      primaryFinancialStatementPdf: primaryDocumentMetadata,
+      supplementaryInterpretiveReportPdf: supplementaryDocumentMetadata,
+      diagnosticOnly: true,
+      note: 'عنوان اطلاعیه، محتوای PDF اصلی و گزارش تفسیری سه منبع/نقش جدا هستند؛ وضعیت حسابرسی و دامنه از یک منبع به منبع دیگر منتقل نمی‌شود.'
+    };
     report.summary = {
       specificNoticeCount: report.checks.specificPreparedData?.returnedCount ?? null,
       exactFooladIssuerNoticeCount: report.checks.specificPreparedData?.exactIssuerRecordCount ?? null,
@@ -9244,6 +9393,13 @@ async function runCodalPilot() {
       statementIssuerAndPeriodVerificationMethod: 'اطلاعیه صورت مالی ناشر دقیق جدا از گزارش فعالیت ماهانه کشف می‌شود؛ پیوند TracingNo/MainTableRowID و پیوست همان اطلاعیه بررسی می‌شود. دوره، واحد، مستقل/تلفیقی، حسابرسی و اصلاحیه تا اعتبارسنجی محتوا تأییدشده نیستند.',
       exactIssuerFinancialStatementNoticeCount: report.checks.specificPreparedData?.exactIssuerFinancialStatementNoticeCount ?? 0,
       selectedFinancialNoticeForAttachmentTest: Boolean(statementAttachmentCandidate),
+      noticeAuditStatusFromTitle: primaryDocumentMetadata?.matrix?.notice?.auditStatusFromTitle ?? null,
+      noticeScopeStatusFromTitle: primaryDocumentMetadata?.matrix?.notice?.scopeStatusFromTitle ?? null,
+      primaryPdfAuditEvidenceStatus: primaryDocumentMetadata?.matrix?.pdf?.auditEvidenceStatus ?? null,
+      primaryPdfScopeEvidenceStatus: primaryDocumentMetadata?.matrix?.pdf?.scopeEvidenceStatus ?? null,
+      supplementaryPdfAuditEvidenceStatus: supplementaryDocumentMetadata?.matrix?.pdf?.auditEvidenceStatus ?? null,
+      supplementaryPdfScopeEvidenceStatus: supplementaryDocumentMetadata?.matrix?.pdf?.scopeEvidenceStatus ?? null,
+      metadataSourceSeparationDiagnosticOnly: true,
       monthlyNoticeUsedAsFinancialReference: false,
       linkedStatementCandidates: linkedStatementCandidateCount,
       statementContentLinkedCandidates: statementContentCandidateCount,
@@ -9290,7 +9446,7 @@ async function runCodalPilot() {
     const exactCount = report.checks.specificPreparedData?.exactIssuerRecordCount ?? 0;
     const relatedCount = report.checks.specificPreparedData?.symbolLinkedOtherIssuerCount ?? 0;
     const financialNoticeCount = report.checks.specificPreparedData?.exactIssuerFinancialStatementNoticeCount ?? 0;
-    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ PDFهای دریافت و امضاشده: ${pdfBinaryOk}؛ PDFهای متن‌خوانی‌شده: ${pdfParsedOk}؛ صورت‌های مالی دارای سرنخ‌های محتوایی همساز: ${pdfContentCluesConsistent}؛ گزارش‌های تفسیری دارای سرنخ‌های تکمیلی: ${pdfSupplementaryCluesConsistent}؛ انواع صورت مالی اصلی شناسایی‌شده: ${detectedStatementTypeLabels.join('، ') || 'هیچ‌کدام'}؛ انواع فاقد تأیید ساختاری: ${missingStatementTypeLabels.join('، ') || 'هیچ‌کدام'}؛ ردیف‌های عددی صورت مالی: ${numericRowsExtracted}؛ کنترل‌های حسابی کامل: ${arithmeticChecksPassed}؛ کنترل‌های ناقص/فاقد ردیف کافی: ${arithmeticChecksPartial + arithmeticChecksNotRun}؛ کنترل‌های دارای مغایرت واقعی: ${arithmeticChecksFailed}؛ دوره‌های قابل ارزیابیِ موفق: ${arithmeticPeriodChecksPassed}/${arithmeticPeriodChecksAssessed}؛ کل دوره‌های محاسباتی شامل ارزیابی‌نشده: ${arithmeticPeriodChecksTotal}؛ دوره‌های فاقد برچسب هم‌تراز و ارزیابی‌نشده: ${arithmeticPeriodChecksNotAssessed}؛ دوره‌های دارای مغایرت واقعی: ${arithmeticPeriodChecksFailed}؛ کنترل‌های حسابی ترازنامه بر پایه مختصات (تشخیصی): ${balanceSheetCoordinateChecksPassed} موفق، ${balanceSheetCoordinateChecksFailed} مغایر و ${balanceSheetCoordinateChecksNotAssessed} ارزیابی‌نشده؛ تاریخ‌های دارای هم‌راستایی هندسی همه ردیف‌های کلیدی: ${balanceSheetPeriodsWithGeometryAgreement}؛ وضعیت تطبیق دو فهرست پیوست: ${attachmentIndexReconciliationStatus}؛ شناسه‌های مشترک دو فهرست: ${sharedAttachmentIds.length}؛ فقط در فهرست TracingNo: ${tracingNoOnlyAttachmentIds.length}؛ فقط در فهرست MainTableRowID: ${mainTableRowIDOnlyAttachmentIds.length}. هنوز هیچ داده بنیادی تأیید نشده است.`;
+    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ PDFهای دریافت و امضاشده: ${pdfBinaryOk}؛ PDFهای متن‌خوانی‌شده: ${pdfParsedOk}؛ صورت‌های مالی دارای سرنخ‌های محتوایی همساز: ${pdfContentCluesConsistent}؛ گزارش‌های تفسیری دارای سرنخ‌های تکمیلی: ${pdfSupplementaryCluesConsistent}؛ انواع صورت مالی اصلی شناسایی‌شده: ${detectedStatementTypeLabels.join('، ') || 'هیچ‌کدام'}؛ انواع فاقد تأیید ساختاری: ${missingStatementTypeLabels.join('، ') || 'هیچ‌کدام'}؛ ردیف‌های عددی صورت مالی: ${numericRowsExtracted}؛ کنترل‌های حسابی کامل: ${arithmeticChecksPassed}؛ کنترل‌های ناقص/فاقد ردیف کافی: ${arithmeticChecksPartial + arithmeticChecksNotRun}؛ کنترل‌های دارای مغایرت واقعی: ${arithmeticChecksFailed}؛ دوره‌های قابل ارزیابیِ موفق: ${arithmeticPeriodChecksPassed}/${arithmeticPeriodChecksAssessed}؛ کل دوره‌های محاسباتی شامل ارزیابی‌نشده: ${arithmeticPeriodChecksTotal}؛ دوره‌های فاقد برچسب هم‌تراز و ارزیابی‌نشده: ${arithmeticPeriodChecksNotAssessed}؛ دوره‌های دارای مغایرت واقعی: ${arithmeticPeriodChecksFailed}؛ کنترل‌های حسابی ترازنامه بر پایه مختصات (تشخیصی): ${balanceSheetCoordinateChecksPassed} موفق، ${balanceSheetCoordinateChecksFailed} مغایر و ${balanceSheetCoordinateChecksNotAssessed} ارزیابی‌نشده؛ تاریخ‌های دارای هم‌راستایی هندسی همه ردیف‌های کلیدی: ${balanceSheetPeriodsWithGeometryAgreement}؛ وضعیت تطبیق دو فهرست پیوست: ${attachmentIndexReconciliationStatus}؛ شناسه‌های مشترک دو فهرست: ${sharedAttachmentIds.length}؛ فقط در فهرست TracingNo: ${tracingNoOnlyAttachmentIds.length}؛ فقط در فهرست MainTableRowID: ${mainTableRowIDOnlyAttachmentIds.length}؛ وضعیت حسابرسی در عنوان اطلاعیه: ${primaryDocumentMetadata?.matrix?.notice?.auditStatusFromTitle || 'نامشخص'}؛ شاهد حسابرسی در PDF اصلی: ${primaryDocumentMetadata?.matrix?.pdf?.auditEvidenceStatus || 'نامشخص'}؛ دامنه PDF اصلی: ${primaryDocumentMetadata?.matrix?.pdf?.scopeEvidenceStatus || 'نامشخص'}. هنوز هیچ داده بنیادی تأیید نشده است.`;
     report.summaryText = summaryText;
     output.textContent = JSON.stringify(report, null, 2);
     status.textContent = summaryText;
