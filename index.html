@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.38</title>
+  <title>Smart Trader AI v6.2.39</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.38 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.39 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6462,8 +6462,42 @@ function codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, document
     {
       key: 'cash_flows',
       label: 'صورت جریان وجوه نقد',
-      headings: ['صورت جریان وجوه نقد', 'صورت جریان های نقدی', 'صورت جریانهای نقدی', 'صورت جریان نقدی'],
-      lineItems: ['وجوه نقد حاصل از فعالیت های عملیاتی', 'خالص وجه نقد حاصل از فعالیت های عملیاتی', 'جریان خالص ورود وجه نقد', 'جریان های نقدی حاصل از فعالیت های عملیاتی', 'فعالیت های سرمایه گذاری', 'فعالیت های تامین مالی', 'خرید دارایی های ثابت مشهود', 'مانده وجه نقد پایان دوره', 'افزایش یا کاهش وجه نقد'],
+      headings: [
+        'صورت جریان وجوه نقد', 'صورت جریان وجوه نقدی', 'صورت جریان های نقدی',
+        'صورت جریانهای نقدی', 'صورت جریان نقدی', 'صورت جریان نقد',
+        'صورت گردش وجوه نقد', 'صورت جریان وجوه نقد شرکت'
+      ],
+      lineItems: [
+        'وجوه نقد حاصل از فعالیت های عملیاتی',
+        'خالص وجه نقد حاصل از فعالیت های عملیاتی',
+        'خالص وجه نقد ناشی از فعالیت های عملیاتی',
+        'جریان های نقدی حاصل از فعالیت های عملیاتی',
+        'جریان نقدی حاصل از فعالیت های عملیاتی',
+        'خالص جریان نقدی حاصل از فعالیت های عملیاتی',
+        'وجوه نقد حاصل از فعالیت های سرمایه گذاری',
+        'خالص وجه نقد حاصل از فعالیت های سرمایه گذاری',
+        'خالص وجه نقد ناشی از فعالیت های سرمایه گذاری',
+        'جریان های نقدی حاصل از فعالیت های سرمایه گذاری',
+        'جریان نقدی حاصل از فعالیت های سرمایه گذاری',
+        'خالص جریان نقدی حاصل از فعالیت های سرمایه گذاری',
+        'وجوه نقد حاصل از فعالیت های تامین مالی',
+        'خالص وجه نقد حاصل از فعالیت های تامین مالی',
+        'خالص وجه نقد ناشی از فعالیت های تامین مالی',
+        'جریان های نقدی حاصل از فعالیت های تامین مالی',
+        'جریان نقدی حاصل از فعالیت های تامین مالی',
+        'خالص جریان نقدی حاصل از فعالیت های تامین مالی',
+        'خالص افزایش یا کاهش وجه نقد',
+        'خالص افزایش کاهش وجه نقد',
+        'افزایش یا کاهش وجه نقد',
+        'خالص افزایش یا کاهش موجودی نقد',
+        'وجه نقد و معادل وجه نقد در ابتدای دوره',
+        'وجه نقد و معادل وجه نقد در پایان دوره',
+        'مانده وجه نقد در ابتدای دوره',
+        'مانده وجه نقد در پایان دوره',
+        'موجودی نقد در ابتدای دوره',
+        'موجودی نقد در پایان دوره',
+        'تاثیر تغییرات نرخ ارز بر موجودی نقد'
+      ],
       periodRule: 'flow_same_duration_previous_year',
       periodRuleLabel: 'صورت جریان نقد: جریان دوره جاری در برابر دوره متناظر سال قبل'
     }
@@ -6502,6 +6536,60 @@ function codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, document
     return /^\d{8}$/.test(digits) ? digits : '';
   };
 
+  // Cash-flow PDFs often have fragmented/reordered headings in PDF.js text.
+  // A title-of-contents mention alone is deliberately insufficient. When the
+  // heading is not readable, require operating + investing/financing activity
+  // markers and a cash-balance/movement marker on the SAME page and period.
+  const cashFlowSignalGroups = {
+    operating: [
+      'وجوه نقد حاصل از فعالیت های عملیاتی',
+      'خالص وجه نقد حاصل از فعالیت های عملیاتی',
+      'خالص وجه نقد ناشی از فعالیت های عملیاتی',
+      'جریان های نقدی حاصل از فعالیت های عملیاتی',
+      'جریان نقدی حاصل از فعالیت های عملیاتی',
+      'خالص جریان نقدی حاصل از فعالیت های عملیاتی'
+    ],
+    investing: [
+      'وجوه نقد حاصل از فعالیت های سرمایه گذاری',
+      'خالص وجه نقد حاصل از فعالیت های سرمایه گذاری',
+      'خالص وجه نقد ناشی از فعالیت های سرمایه گذاری',
+      'جریان های نقدی حاصل از فعالیت های سرمایه گذاری',
+      'جریان نقدی حاصل از فعالیت های سرمایه گذاری',
+      'خالص جریان نقدی حاصل از فعالیت های سرمایه گذاری'
+    ],
+    financing: [
+      'وجوه نقد حاصل از فعالیت های تامین مالی',
+      'خالص وجه نقد حاصل از فعالیت های تامین مالی',
+      'خالص وجه نقد ناشی از فعالیت های تامین مالی',
+      'جریان های نقدی حاصل از فعالیت های تامین مالی',
+      'جریان نقدی حاصل از فعالیت های تامین مالی',
+      'خالص جریان نقدی حاصل از فعالیت های تامین مالی'
+    ],
+    cashChange: [
+      'خالص افزایش یا کاهش وجه نقد',
+      'خالص افزایش کاهش وجه نقد',
+      'افزایش یا کاهش وجه نقد',
+      'خالص افزایش یا کاهش موجودی نقد',
+      'تاثیر تغییرات نرخ ارز بر موجودی نقد'
+    ],
+    cashOpening: [
+      'وجه نقد و معادل وجه نقد در ابتدای دوره',
+      'مانده وجه نقد در ابتدای دوره',
+      'موجودی نقد در ابتدای دوره',
+      'وجه نقد ابتدای دوره'
+    ],
+    cashClosing: [
+      'وجه نقد و معادل وجه نقد در پایان دوره',
+      'مانده وجه نقد در پایان دوره',
+      'موجودی نقد در پایان دوره',
+      'وجه نقد پایان دوره'
+    ]
+  };
+  const groupHasSignal = (text, labels) => labels.some(label => {
+    const pattern = codalPilotFlexiblePdfRegex(label);
+    return Boolean(pattern && pattern.test(text));
+  });
+
   const sections = expectedTypes.map(definition => {
     const pageEvidence = [];
     for (const page of pages) {
@@ -6509,25 +6597,66 @@ function codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, document
         const pattern = codalPilotFlexiblePdfRegex(label);
         return Boolean(pattern && pattern.test(page.text));
       });
-      if (!headingMatched) continue;
       const matchedLineItems = definition.lineItems.filter(label => {
         const pattern = codalPilotFlexiblePdfRegex(label);
         return Boolean(pattern && pattern.test(page.text));
       });
       const dates = codalPilotExtractPeriodDates(page.text);
+      const currentPeriodFoundOnPage = Boolean(currentPeriod && dates.some(date => dateKey(date) === dateKey(currentPeriod)));
+
+      let cashFlowSignals = null;
+      if (definition.key === 'cash_flows') {
+        cashFlowSignals = {
+          operating: groupHasSignal(page.text, cashFlowSignalGroups.operating),
+          investing: groupHasSignal(page.text, cashFlowSignalGroups.investing),
+          financing: groupHasSignal(page.text, cashFlowSignalGroups.financing),
+          cashChange: groupHasSignal(page.text, cashFlowSignalGroups.cashChange),
+          cashOpening: groupHasSignal(page.text, cashFlowSignalGroups.cashOpening),
+          cashClosing: groupHasSignal(page.text, cashFlowSignalGroups.cashClosing)
+        };
+        cashFlowSignals.activityCategoryCount = [
+          cashFlowSignals.operating,
+          cashFlowSignals.investing,
+          cashFlowSignals.financing
+        ].filter(Boolean).length;
+        cashFlowSignals.cashMovementAnchorCount = [
+          cashFlowSignals.cashChange,
+          cashFlowSignals.cashOpening,
+          cashFlowSignals.cashClosing
+        ].filter(Boolean).length;
+        cashFlowSignals.strongSignature = cashFlowSignals.activityCategoryCount >= 2
+          && cashFlowSignals.cashMovementAnchorCount >= 2;
+      }
+
+      // For ordinary statements retain the strict title + line-item gate.
+      // Cash-flow statements may use reordered/fragmented headings, so their
+      // fallback is a multi-category financial signature, never a TOC title.
+      const cashFlowSignatureMatched = Boolean(cashFlowSignals?.strongSignature);
+      if (!headingMatched && !cashFlowSignatureMatched) continue;
+
       pageEvidence.push({
         page: page.page,
-        headingMatched: true,
+        headingMatched,
+        cashFlowSignatureMatched,
+        cashFlowSignals,
         matchedLineItems,
         lineItemEvidenceCount: matchedLineItems.length,
-        currentPeriodFoundOnPage: Boolean(currentPeriod && dates.some(date => dateKey(date) === dateKey(currentPeriod))),
+        currentPeriodFoundOnPage,
         periodDatesFound: dates
       });
     }
 
-    // A table-of-contents heading alone is not enough: require at least two
-    // statement-specific line items on the same page before calling it detected.
-    const strongPages = pageEvidence.filter(item => item.lineItemEvidenceCount >= 2 && item.currentPeriodFoundOnPage);
+    const strongPages = pageEvidence.filter(item => {
+      if (!item.currentPeriodFoundOnPage) return false;
+      if (definition.key === 'cash_flows') {
+        const headingPlusRows = item.headingMatched && item.lineItemEvidenceCount >= 2;
+        const multiCategoryFallback = item.cashFlowSignatureMatched
+          && item.cashFlowSignals?.activityCategoryCount >= 2
+          && item.cashFlowSignals?.cashMovementAnchorCount >= 2;
+        return headingPlusRows || multiCategoryFallback;
+      }
+      return item.lineItemEvidenceCount >= 2;
+    });
     const dates = [...new Set(strongPages.flatMap(item => item.periodDatesFound))];
     const allLineItems = [...new Set(strongPages.flatMap(item => item.matchedLineItems))];
     const currentFound = Boolean(currentPeriod && dates.some(date => dateKey(date) === dateKey(currentPeriod)));
@@ -6552,14 +6681,25 @@ function codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, document
       }
     }
 
+    const detectedByCashFlowSignature = definition.key === 'cash_flows' && strongPages.some(item => !item.headingMatched && item.cashFlowSignatureMatched);
+    const confidence = strongPages.length > 0
+      ? (detectedByCashFlowSignature
+          ? 'cash_flow_activity_signature_plus_cash_movement_and_current_period_date'
+          : 'heading_plus_at_least_two_statement_line_items_and_current_period_date')
+      : (pageEvidence.length ? 'heading_or_line_items_or_current_period_insufficient' : 'not_detected');
+
     return {
       key: definition.key,
       label: definition.label,
       detected: strongPages.length > 0,
-      confidence: strongPages.length > 0 ? 'heading_plus_at_least_two_statement_line_items_and_current_period_date' : (pageEvidence.length ? 'heading_or_line_items_or_current_period_insufficient' : 'not_detected'),
-      headingCandidatePages: pageEvidence.map(item => item.page),
+      confidence,
+      headingCandidatePages: pageEvidence.filter(item => item.headingMatched).map(item => item.page),
+      signatureCandidatePages: pageEvidence.filter(item => item.cashFlowSignatureMatched).map(item => item.page),
       detectedPages: strongPages.map(item => item.page),
       matchedLineItems: allLineItems,
+      cashFlowPageSignals: definition.key === 'cash_flows'
+        ? pageEvidence.map(item => ({ page: item.page, headingMatched: item.headingMatched, ...item.cashFlowSignals, currentPeriodFoundOnPage: item.currentPeriodFoundOnPage }))
+        : [],
       periodRule: definition.periodRule,
       periodRuleLabel: definition.periodRuleLabel,
       currentPeriodFromNotice: currentPeriod,
@@ -6585,7 +6725,7 @@ function codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, document
     periodRulePolicy: 'برای صورت سود و زیان، جریان وجوه نقد و تغییرات حقوق مالکانه، دوره عملکردی متناظر سال قبل بررسی می‌شود؛ برای صورت وضعیت مالی، تاریخ مقایسه باید از خود صفحه و در برابر پایان سال مالی قبل استخراج شود و از روی تاریخ جاری حدس زده نمی‌شود.',
     diagnosticOnly: true,
     scoringEligible: false,
-    limitation: 'تشخیص ساختار بر اساس عنوان و حداقل دو قلم شاخص در متن هر صفحه است؛ عدم تشخیص به معنی نبود صورت مالی نیست. تأیید نهایی باید با صفحه‌بندی PDF، جدول اصلی، واحد و مستقل/تلفیقی انجام شود.'
+    limitation: 'تشخیص ساختار بر اساس عنوان و اقلام شاخص هم‌صفحه است؛ صورت جریان وجوه نقد در صورت آشفتگی عنوان PDF.js فقط با شواهد هم‌زمان فعالیت‌های عملیاتی و سرمایه‌گذاری/تأمین مالی به‌علاوه نشانگر مانده/تغییر وجه نقد شناسایی می‌شود. عدم تشخیص به معنی نبود صورت مالی نیست. تأیید نهایی باید با صفحه‌بندی PDF، جدول اصلی، واحد و مستقل/تلفیقی انجام شود.'
   };
 }
 
@@ -6631,7 +6771,10 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = []) {
     'صورت تغییرات در حقوق مالکانه', 'درآمدهای عملیاتی', 'بهای تمام شده درآمدهای عملیاتی',
     'سود ناخالص', 'سود عملیاتی', 'سود خالص', 'جمع دارایی ها', 'جمع بدهی ها',
     'جمع حقوق مالکانه', 'موجودی مواد و کالا', 'دریافتنی های تجاری',
-    'پرداختنی های تجاری', 'وجوه نقد حاصل از فعالیت های عملیاتی'
+    'پرداختنی های تجاری', 'وجوه نقد حاصل از فعالیت های عملیاتی',
+    'وجوه نقد حاصل از فعالیت های سرمایه گذاری', 'وجوه نقد حاصل از فعالیت های تامین مالی',
+    'خالص افزایش یا کاهش وجه نقد', 'وجه نقد و معادل وجه نقد در ابتدای دوره',
+    'وجه نقد و معادل وجه نقد در پایان دوره'
   ];
   const financialLineItemEvidence = [];
   for (const label of labels) {
@@ -6836,7 +6979,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.38-codal-statement-structure-period-rules',
+    version: 'v6.2.39-codal-cashflow-page-signature',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
