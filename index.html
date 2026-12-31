@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.49</title>
+  <title>Smart Trader AI v6.2.50</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.49 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.50 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6914,6 +6914,9 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
       text: String(item.text || ''),
       x: Number(item.x), y: Number(item.y),
       width: Number(item.width), height: Number(item.height),
+      textTransform: Array.isArray(item.textTransform) ? item.textTransform.map(Number) : null,
+      rawTextRotationDegrees: Number.isFinite(Number(item.rawTextRotationDegrees)) ? Number(item.rawTextRotationDegrees) : null,
+      viewportTextRotationDegrees: Number.isFinite(Number(item.viewportTextRotationDegrees)) ? Number(item.viewportTextRotationDegrees) : null,
       viewportBounds: item.viewportBounds || null,
       viewportCenterX: Number(item.viewportCenterX),
       viewportCenterY: Number(item.viewportCenterY),
@@ -6977,6 +6980,109 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
         })).sort((a, b) => a.deltaY - b.deltaY).slice(0, 12),
         diagnosticOnly: true
       })));
+
+    // Page 5 may encode parts of its equity matrix with rotated text baselines.
+    // Cluster each orientation along the axis perpendicular to its text baseline.
+    // This is a diagnostic alternative to the legacy raw-y grouping: it never
+    // assigns an account column, period, or financial value.
+    const circularAngleDistance = (a, b) => {
+      const delta = Math.abs((((a - b) % 360) + 540) % 360 - 180);
+      return Math.min(delta, 360 - delta);
+    };
+    const nearestTextAngleBucket = angle => {
+      const normalized = ((Number(angle) % 360) + 360) % 360;
+      const cardinal = [0, 90, 180, 270];
+      const nearest = cardinal.map(value => ({ value, delta: circularAngleDistance(normalized, value) }))
+        .sort((a, b) => a.delta - b.delta)[0];
+      return nearest.delta <= 12 ? nearest.value : (Math.round(normalized / 15) * 15) % 360;
+    };
+    const orientationHistogram = {};
+    const orientationRows = [];
+    const orientationClusters = new Map();
+    for (const item of pageItems) {
+      if (!Number.isFinite(item.viewportCenterX) || !Number.isFinite(item.viewportCenterY)
+        || !Number.isFinite(item.viewportTextRotationDegrees)) continue;
+      const angleBucket = nearestTextAngleBucket(item.viewportTextRotationDegrees);
+      const angleRad = angleBucket * Math.PI / 180;
+      const normalCoordinate = -Math.sin(angleRad) * item.viewportCenterX
+        + Math.cos(angleRad) * item.viewportCenterY;
+      const tangentCoordinate = Math.cos(angleRad) * item.viewportCenterX
+        + Math.sin(angleRad) * item.viewportCenterY;
+      const angleKey = String(angleBucket);
+      orientationHistogram[angleKey] = (orientationHistogram[angleKey] || 0) + 1;
+      const groupKey = angleKey;
+      if (!orientationClusters.has(groupKey)) orientationClusters.set(groupKey, []);
+      const groups = orientationClusters.get(groupKey);
+      let group = groups.find(candidate => Math.abs(candidate.anchor - normalCoordinate) <= 3.5);
+      if (!group) {
+        group = { anchor: normalCoordinate, items: [] };
+        groups.push(group);
+      }
+      group.items.push({ ...item, angleBucket, normalCoordinate, tangentCoordinate });
+      group.anchor = group.items.reduce((sum, part) => sum + part.normalCoordinate, 0) / group.items.length;
+    }
+    for (const [angleKey, groups] of orientationClusters.entries()) {
+      for (const group of groups) {
+        const orderedItems = [...group.items].sort((a, b) => a.tangentCoordinate - b.tangentCoordinate);
+        const values = orderedItems.flatMap(item => codalPilotParseGroupedFinancialAmounts(
+          normalizeCoordinateNumericText(item.text), 8
+        ).map(amount => ({ raw: amount.raw, value: amount.value, x: item.x, y: item.y })));
+        const matchedKeys = [...new Set(orderedItems.flatMap(item => {
+          const normalized = codalPilotNormalizePdfText(item.text);
+          return configs.equity_changes.filter(([key, label, aliases]) =>
+            aliases.some(alias => {
+              const re = codalPilotFlexiblePdfRegex(alias);
+              return re && re.test(normalized);
+            })
+          ).map(entry => entry[0]);
+        }))];
+        const dates = [...new Set(orderedItems.flatMap(item => codalPilotExtractPeriodDates(item.text)))];
+        const angleBucket = Number(angleKey);
+        const row = {
+          textRotationBucketDegrees: angleBucket,
+          perpendicularCoordinate: Number(group.anchor.toFixed(3)),
+          itemCount: orderedItems.length,
+          matchedKeys,
+          matchedLabels: matchedKeys.map(key => configs.equity_changes.find(entry => entry[0] === key)?.[1]).filter(Boolean),
+          datesObserved: dates,
+          rawValues: values.map(value => value.raw),
+          values: values.map(value => value.value),
+          valueCount: values.length,
+          rowEvidence: orderedItems.map(item => item.text).join(' ').slice(0, 900),
+          itemCoordinates: orderedItems.slice(0, 18).map(item => ({
+            x: Number(item.x.toFixed(3)),
+            y: Number(item.y.toFixed(3)),
+            viewportCenterX: Number(item.viewportCenterX.toFixed(3)),
+            viewportCenterY: Number(item.viewportCenterY.toFixed(3)),
+            textRotationDegrees: Number(item.viewportTextRotationDegrees.toFixed(2)),
+            text: item.text.slice(0, 120)
+          })),
+          hasLabelAndNumericEvidence: matchedKeys.length > 0 && values.length > 0,
+          diagnosticOnly: true
+        };
+        orientationRows.push(row);
+      }
+    }
+    orientationRows.sort((a, b) => a.textRotationBucketDegrees - b.textRotationBucketDegrees
+      || b.perpendicularCoordinate - a.perpendicularCoordinate);
+    const orientationTotal = Object.values(orientationHistogram).reduce((sum, count) => sum + count, 0);
+    const dominantOrientation = Object.entries(orientationHistogram)
+      .sort((a, b) => b[1] - a[1])[0] || null;
+    const equityTextOrientationDiagnostics = {
+      itemCountWithTransform: orientationTotal,
+      orientationHistogramDegrees: orientationHistogram,
+      dominantTextRotationBucketDegrees: dominantOrientation ? Number(dominantOrientation[0]) : null,
+      dominantTextRotationShare: dominantOrientation && orientationTotal
+        ? Number((dominantOrientation[1] / orientationTotal).toFixed(4)) : null,
+      perpendicularBaselineRowCount: orientationRows.length,
+      rowsWithLabelAndNumericEvidenceCount: orientationRows.filter(row => row.hasLabelAndNumericEvidence).length,
+      rowsWithLabelsOnlyCount: orientationRows.filter(row => row.matchedKeys.length && !row.valueCount).length,
+      rowsWithNumbersOnlyCount: orientationRows.filter(row => !row.matchedKeys.length && row.valueCount).length,
+      rows: orientationRows.filter(row => row.matchedKeys.length || row.valueCount || row.datesObserved.length).slice(0, 100),
+      groupingMethod: 'viewport text-baseline angle; cluster by perpendicular projection; no period/account assignment',
+      diagnosticOnly: true
+    };
+
     const viewportLanes = [];
     const viewportSorted = [...pageItems]
       .filter(item => Number.isFinite(item.viewportCenterX))
@@ -7033,7 +7139,8 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
       viewportXLaneCount: serializedViewportLanes.length,
       viewportXLanes: serializedViewportLanes,
       labelAnchors,
-      axisInterpretation: 'raw and viewport-normalized coordinate lanes are diagnostics only; no row, account-column, or period assignment is inferred from proximity alone',
+      textOrientationDiagnostics: equityTextOrientationDiagnostics,
+      axisInterpretation: 'raw and viewport-normalized coordinate lanes plus text-baseline-aware row clusters are diagnostics only; no row, account-column, or period assignment is inferred from proximity alone',
       diagnosticOnly: true
     });
   }
@@ -7051,8 +7158,8 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
     cashFlowReconciliationDiagnostics,
     visualLayoutDiagnosticsPageCount: visualLayoutDiagnostics.length,
     scoringEligible: false,
-    extractionMethod: 'PDF.js raw and viewport-transformed text-item coordinates; date-header column alignment diagnostics; equity matrix lane diagnostics; semantic rejection of before-financing subtotal rows; split-digit normalization; no automatic fundamental scoring',
-    limitation: 'گروه‌بندی بصری و مختصات خام و تبدیل‌شده به فضای نمایش PDF.js ثبت می‌شوند. نزدیکی افقی تاریخ سربرگ و عدد فقط یک نگاشت هندسی نامزد است و به‌تنهایی دوره، حساب یا صحت ردیف را اثبات نمی‌کند. در صفحه جریان نقد، ردیف «قبل از فعالیت تأمین مالی» از نامزد جریان تأمین مالی کنار گذاشته می‌شود؛ نتیجه همچنان نیازمند تطبیق جدول اصلی است. ماتریس تغییرات حقوق مالکانه با مختصات خام و تبدیل‌شده فقط برای بررسی دستی ثبت می‌شود. ارقام دارای فاصله داخلی نرمال می‌شوند، اما تا تطبیق جدول اصلی، واحد، دوره، حسابرسی، وضعیت مستقل/تلفیقی و اصلاحیه هیچ مقداری تأییدشده یا قابل ورود به امتیاز بنیادی نیست.'
+    extractionMethod: 'PDF.js raw and viewport-transformed text-item coordinates; per-item text baseline rotation diagnostics; perpendicular-axis equity row clustering; date-header column alignment diagnostics; equity matrix lane diagnostics; semantic rejection of before-financing subtotal rows; split-digit normalization; no automatic fundamental scoring',
+    limitation: 'گروه‌بندی بصری، مختصات خام و تبدیل‌شده و زاویه خط مبنای متن PDF.js ثبت می‌شوند. خوشه‌بندی عمود بر خط مبنای متن برای صفحه تغییرات حقوق مالکانه صرفاً مسیر تشخیصی موازی است و هیچ ردیف، حساب یا دوره‌ای را تأیید نمی‌کند. نزدیکی افقی تاریخ سربرگ و عدد فقط یک نگاشت هندسی نامزد است و به‌تنهایی دوره، حساب یا صحت ردیف را اثبات نمی‌کند. در صفحه جریان نقد، ردیف «قبل از فعالیت تأمین مالی» از نامزد جریان تأمین مالی کنار گذاشته می‌شود؛ نتیجه همچنان نیازمند تطبیق جدول اصلی است. ارقام دارای فاصله داخلی نرمال می‌شوند، اما تا تطبیق جدول اصلی، واحد، دوره، حسابرسی، وضعیت مستقل/تلفیقی و اصلاحیه هیچ مقداری تأییدشده یا قابل ورود به امتیاز بنیادی نیست.'
   };
 }
 
@@ -7609,6 +7716,9 @@ async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
           y: Number(item.transform?.[5] || 0),
           width: itemWidth,
           height: itemHeight,
+          textTransform: rawTransform.map(value => Number(value)),
+          rawTextRotationDegrees: ((Math.atan2(rawTransform[1], rawTransform[0]) * 180 / Math.PI) % 360 + 360) % 360,
+          viewportTextRotationDegrees: ((Math.atan2(displayTransform[1], displayTransform[0]) * 180 / Math.PI) % 360 + 360) % 360,
           viewportBounds,
           viewportCenterX: (viewportBounds.left + viewportBounds.right) / 2,
           viewportCenterY: (viewportBounds.top + viewportBounds.bottom) / 2,
@@ -7638,6 +7748,9 @@ async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
             y: item.y,
             width: item.width,
             height: item.height,
+            textTransform: item.textTransform,
+            rawTextRotationDegrees: item.rawTextRotationDegrees,
+            viewportTextRotationDegrees: item.viewportTextRotationDegrees,
             viewportBounds: item.viewportBounds,
             viewportCenterX: item.viewportCenterX,
             viewportCenterY: item.viewportCenterY,
@@ -7772,7 +7885,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.49-codal-page4-6-structured-diagnostics',
+    version: 'v6.2.50-codal-equity-text-orientation-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
