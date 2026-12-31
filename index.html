@@ -1,11 +1,11 @@
-                   <!doctype html>
+                    <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.63</title>
+  <title>Smart Trader AI v6.2.64</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.63 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.64 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -7909,9 +7909,11 @@ function codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, document
   };
 }
 
-function codalPilotScanOpeningScopeCaptions(scopeEvidenceSources = [], pageLimit = 5) {
-  // This is a title/caption candidate scan, not a decision about the report's
-  // standalone/consolidated scope. It is intentionally limited to opening pages.
+function codalPilotScanOpeningScopeCaptions(scopeEvidenceSources = [], pageLimit = 5, layoutPages = []) {
+  // This is a title/caption candidate scan, not a decision about document scope.
+  // Raw PDF.js text order is checked first. If it misses, a second diagnostic
+  // pass reconstructs horizontal lines from viewport geometry without replacing
+  // or mutating the original extracted text.
   const definitions = [
     { scopeType: 'consolidated', phrase: 'صورت های مالی تلفیقی' },
     { scopeType: 'separate', phrase: 'صورت های مالی جداگانه' },
@@ -7931,28 +7933,29 @@ function codalPilotScanOpeningScopeCaptions(scopeEvidenceSources = [], pageLimit
     'شرکت های فرعی', 'شرکت های وابسته', 'فهرست شرکت', 'زیرمجموعه', 'مشمول تلفیق'
   ].some(term => compact.includes(codalPilotCompactPdfText(term)));
 
-  for (const source of scannedSources) {
+  const scanSource = (source, sourceMethod) => {
     const pageNumber = Number(source.pageNumber || 0);
     const pageText = String(source.text || '');
-    if (!pageNumber || !pageText) continue;
+    if (!pageNumber || !pageText) return;
     for (const definition of definitions) {
       const basePattern = codalPilotFlexiblePdfRegex(definition.phrase);
       if (!basePattern) continue;
       const pattern = new RegExp(basePattern.source, 'giu');
       let match;
       while ((match = pattern.exec(pageText))) {
-        const start = Math.max(0, match.index - 140);
-        const end = Math.min(pageText.length, match.index + match[0].length + 220);
+        const start = Math.max(0, match.index - 180);
+        const end = Math.min(pageText.length, match.index + match[0].length + 260);
         const snippet = pageText.slice(start, end).replace(/\s+/g, ' ').trim();
         const compactSnippet = codalPilotCompactPdfText(snippet);
         const subsidiaryContext = isSubsidiaryContext(compactSnippet);
-        const openingCaptionPosition = pageNumber <= 5 && match.index <= 1800;
+        const openingCaptionPosition = pageNumber <= 5 && match.index <= 2400;
         const candidate = openingCaptionPosition && !subsidiaryContext;
         const entry = {
           scopeType: definition.scopeType,
           phrase: definition.phrase,
           pageNumber,
           pageCharacterOffset: match.index,
+          sourceMethod,
           snippet,
           classification: candidate
             ? 'opening_page_scope_caption_candidate_manual_review'
@@ -7969,11 +7972,52 @@ function codalPilotScanOpeningScopeCaptions(scopeEvidenceSources = [], pageLimit
         if (!match[0].length) pattern.lastIndex += 1;
       }
     }
+  };
+
+  for (const source of scannedSources) scanSource(source, 'pdfjs_raw_extraction_order');
+
+  let geometryPagesScanned = 0;
+  let geometryFallbackUsed = false;
+  if (!candidates.length && Array.isArray(layoutPages) && layoutPages.length) {
+    const layoutByPage = new Map(layoutPages.map(page => [Number(page.page), page]));
+    for (const source of scannedSources) {
+      const pageNumber = Number(source.pageNumber || 0);
+      const layout = layoutByPage.get(pageNumber);
+      if (!layout) continue;
+      const items = (layout.lines || []).flatMap(line => line.items || [])
+        .filter(item => typeof item.text === 'string'
+          && Number.isFinite(Number(item.viewportCenterX))
+          && Number.isFinite(Number(item.viewportCenterY)));
+      if (!items.length) continue;
+      geometryPagesScanned++;
+      const rows = [];
+      for (const item of items) {
+        let row = rows.find(candidate => Math.abs(candidate.y - Number(item.viewportCenterY)) <= 3.5);
+        if (!row) { row = { y: Number(item.viewportCenterY), items: [] }; rows.push(row); }
+        row.items.push(item);
+        row.y = row.items.reduce((sum, part) => sum + Number(part.viewportCenterY), 0) / row.items.length;
+      }
+      const reconstructedText = rows
+        .sort((a, b) => a.y - b.y)
+        .map(row => row.items
+          .sort((a, b) => Number(b.viewportCenterX) - Number(a.viewportCenterX))
+          .map(item => String(item.text || '').trim())
+          .filter(Boolean).join(' '))
+        .filter(Boolean).join('\n');
+      if (reconstructedText) {
+        scanSource({ pageNumber, text: reconstructedText }, 'viewport_geometry_rtl_line_reconstruction');
+        if (candidates.length) geometryFallbackUsed = true;
+      }
+    }
   }
 
   return {
     pagesScanned: scannedSources.length,
     pageLimit,
+    rawExtractionCandidateCount: candidates.filter(item => item.sourceMethod === 'pdfjs_raw_extraction_order').length,
+    geometryFallbackUsed,
+    geometryPagesScanned,
+    geometryReconstructionMethod: 'cluster_by_viewport_center_y_then_sort_items_right_to_left_by_viewport_center_x',
     candidateCount: candidates.length,
     candidates,
     excludedMatchCount,
@@ -7984,7 +8028,7 @@ function codalPilotScanOpeningScopeCaptions(scopeEvidenceSources = [], pageLimit
       : 'no_explicit_opening_scope_caption_found_manual_review',
     scopeVerified: false,
     diagnosticOnly: true,
-    note: 'عبارت مستقل یا تلفیقی در صفحات آغازین فقط نامزد عنوان/زیرعنوان است؛ تا بازبینی سند و تطبیق اطلاعیه، دامنه صورت مالی تأیید نمی‌شود.'
+    note: 'بازسازی هندسی فقط مسیر تشخیصی دوم برای ترتیب متن است؛ هیچ عبارت استخراج‌شده‌ای به‌تنهایی دامنه سند را تأیید نمی‌کند.'
   };
 }
 
@@ -8038,7 +8082,7 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], l
   const scopeEvidenceSources = Array.isArray(pageTexts) && pageTexts.length
     ? pageTexts.map((value, index) => ({ pageNumber: index + 1, text: codalPilotNormalizeDigits(codalPilotNormalizePdfText(value || '')) }))
     : [{ pageNumber: null, text: normalizedText }];
-  const openingPageScopeCaptionDiagnostics = codalPilotScanOpeningScopeCaptions(scopeEvidenceSources, 5);
+  const openingPageScopeCaptionDiagnostics = codalPilotScanOpeningScopeCaptions(scopeEvidenceSources, 5, layoutPages);
   const scopeEvidenceMentions = [];
   const scopeEvidenceCounts = {};
   for (const definition of scopeEvidenceDefinitions) {
@@ -8519,7 +8563,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.63-codal-opening-scope-caption-diagnostics',
+    version: 'v6.2.64-codal-geometry-reconstructed-scope-caption-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
