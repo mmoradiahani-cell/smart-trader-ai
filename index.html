@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.61</title>
+  <title>Smart Trader AI v6.2.62</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.61 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.62 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6117,11 +6117,16 @@ function codalPilotCompactPdfText(value) {
     .replace(/[^\p{L}\p{N}]/gu, '');
 }
 
-function codalPilotClassifyScopeMentionContext(key, snippet) {
+function codalPilotClassifyScopeMentionContext(key, snippet, pageText = '') {
   // Context labels describe the local wording only. They are not document-scope
   // or audit-status conclusions and must never change fundamental eligibility.
   const compact = codalPilotCompactPdfText(snippet || '');
+  const pageCompact = codalPilotCompactPdfText(pageText || '');
   const has = (...phrases) => phrases.some(phrase => compact.includes(codalPilotCompactPdfText(phrase)));
+  const pageHasEarningsPerShareNoteHeading = [
+    'مبنای محاسبه سود پایه هر سهم',
+    'سود پایه هر سهم'
+  ].some(phrase => pageCompact.includes(codalPilotCompactPdfText(phrase)));
   let classification = 'context_unclassified_manual_review';
   let rule = 'fallback_no_specific_context_rule';
 
@@ -6153,7 +6158,10 @@ function codalPilotClassifyScopeMentionContext(key, snippet) {
     classification = 'separate_statement_wording_mention_manual_review';
     rule = 'separate_statement_phrase_only';
   } else if (key === 'company_main') {
-    if (has('قابل انتساب به مالکان شرکت اصلی')) {
+    if (has('قابل انتساب به مالکان شرکت اصلی') && pageHasEarningsPerShareNoteHeading) {
+      classification = 'earnings_per_share_note_parent_owner_attribution_reference';
+      rule = 'earnings_per_share_note_page_heading_plus_parent_owner_attribution';
+    } else if (has('قابل انتساب به مالکان شرکت اصلی')) {
       classification = 'profit_attribution_to_parent_owners_reference';
       rule = 'parent_owner_profit_attribution_terms';
     } else if (has('سرمایه گذاری') && has('شرکت های فرعی')) {
@@ -7971,7 +7979,7 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], l
           const start = Math.max(0, match.index - 100);
           const end = Math.min(source.text.length, match.index + match[0].length + 180);
           const snippet = source.text.slice(start, end).replace(/\s+/g, ' ').trim();
-          const context = codalPilotClassifyScopeMentionContext(definition.key, snippet);
+          const context = codalPilotClassifyScopeMentionContext(definition.key, snippet, source.text);
           contextClassCounts[context.contextClassification] = (contextClassCounts[context.contextClassification] || 0) + 1;
           if (examples.length < 8) {
             examples.push({
@@ -8011,8 +8019,52 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], l
   else if (hasConsolidatedMention) documentScopeEvidenceStatus = 'consolidated_mention_manual_review';
   else if (hasSeparateMention) documentScopeEvidenceStatus = 'separate_statement_mention_manual_review';
   else if (hasCompanyMainMention) documentScopeEvidenceStatus = 'company_main_mention_only_manual_review';
+  const mentionContextCounts = Object.fromEntries(
+    scopeEvidenceMentions.map(item => [item.key, item.contextClassCounts || {}])
+  );
+  const consolidatedContextCounts = mentionContextCounts.consolidated || {};
+  const companyMainContextCounts = mentionContextCounts.company_main || {};
+  const auditContextCounts = {};
+  for (const counts of [mentionContextCounts.audit_audited || {}, mentionContextCounts.audit_unaudited || {}]) {
+    for (const [key, count] of Object.entries(counts)) {
+      auditContextCounts[key] = (auditContextCounts[key] || 0) + Number(count || 0);
+    }
+  }
+  const epsNoteParentOwnerAttributionCount = companyMainContextCounts.earnings_per_share_note_parent_owner_attribution_reference || 0;
+  const otherParentOwnerAttributionCount = companyMainContextCounts.profit_attribution_to_parent_owners_reference || 0;
+  const subsidiaryOrGroupConsolidationReferenceCount = consolidatedContextCounts.subsidiary_or_group_consolidation_reference_not_document_scope || 0;
+  const financialStatementScopeCaptionCandidateCount = consolidatedContextCounts.financial_statement_scope_caption_candidate_manual_review || 0;
+  const futureAuditReferenceCount = auditContextCounts.future_or_later_financial_statement_reference || 0;
+  const otherAuditReferenceCount = Object.entries(auditContextCounts)
+    .filter(([key]) => key !== 'future_or_later_financial_statement_reference')
+    .reduce((sum, [, count]) => sum + Number(count || 0), 0);
+  let scopeContextInterpretationStatus = 'no_specific_scope_context_signal_manual_review';
+  if (financialStatementScopeCaptionCandidateCount > 0) scopeContextInterpretationStatus = 'financial_statement_scope_caption_candidate_manual_review';
+  else if (otherParentOwnerAttributionCount > 0) scopeContextInterpretationStatus = 'parent_owner_attribution_outside_eps_note_manual_review';
+  else if (epsNoteParentOwnerAttributionCount > 0) scopeContextInterpretationStatus = 'eps_note_parent_owner_attribution_only_not_document_scope';
+  else if (subsidiaryOrGroupConsolidationReferenceCount > 0) scopeContextInterpretationStatus = 'subsidiary_or_group_references_only_not_document_scope';
+  const auditContextInterpretationStatus = futureAuditReferenceCount > 0 && otherAuditReferenceCount === 0
+    ? 'future_or_later_audit_reference_only_not_current_document_audit_status'
+    : (Object.values(auditContextCounts).some(count => Number(count || 0) > 0)
+      ? 'audit_wording_context_requires_manual_review'
+      : 'no_audit_wording_context_found_notice_title_only');
+  const scopeContextInterpretation = {
+    scopeContextInterpretationStatus,
+    financialStatementScopeCaptionCandidateCount,
+    subsidiaryOrGroupConsolidationReferenceCount,
+    epsNoteParentOwnerAttributionCount,
+    otherParentOwnerAttributionCount,
+    auditContextInterpretationStatus,
+    futureAuditReferenceCount,
+    otherAuditReferenceCount,
+    scopeVerified: false,
+    auditStatusVerified: false,
+    diagnosticOnly: true,
+    note: 'عبارت انتساب سود به مالکان شرکت اصلی اگر در یادداشت سود هر سهم باشد، فقط شواهد همان یادداشت است و به‌تنهایی دامنه صورت‌های مالی را تعیین نمی‌کند؛ اشاره به شرکت‌های فرعی یا حسابرسی در آینده نیز وضعیت سند جاری را اثبات نمی‌کند.'
+  };
   const scopeEvidenceDiagnostics = {
     noticeAuditStatusFromTitle: auditStatusFromNotice,
+    scopeContextInterpretation,
     pdfAuditMentionCounts: {
       audited: scopeEvidenceCounts.audit_audited || 0,
       unaudited: scopeEvidenceCounts.audit_unaudited || 0
@@ -8021,7 +8073,7 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], l
     mentionCounts: scopeEvidenceCounts,
     mentionCountsAreExact: true,
     mentionCountingMethod: 'global_flexible_regex_per_extracted_pdf_page',
-    contextClassificationMethod: 'diagnostic_local_snippet_heuristics_no_scope_or_audit_inference',
+    contextClassificationMethod: 'diagnostic_local_snippet_and_page_heading_heuristics_no_scope_or_audit_inference',
     mentions: scopeEvidenceMentions,
     scopeVerified: false,
     auditStatusVerified: false,
@@ -8383,7 +8435,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.61-codal-scope-context-classification',
+    version: 'v6.2.62-codal-eps-note-scope-context',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
