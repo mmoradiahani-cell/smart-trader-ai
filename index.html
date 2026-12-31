@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.60</title>
+  <title>Smart Trader AI v6.2.61</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.60 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.61 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6117,6 +6117,79 @@ function codalPilotCompactPdfText(value) {
     .replace(/[^\p{L}\p{N}]/gu, '');
 }
 
+function codalPilotClassifyScopeMentionContext(key, snippet) {
+  // Context labels describe the local wording only. They are not document-scope
+  // or audit-status conclusions and must never change fundamental eligibility.
+  const compact = codalPilotCompactPdfText(snippet || '');
+  const has = (...phrases) => phrases.some(phrase => compact.includes(codalPilotCompactPdfText(phrase)));
+  let classification = 'context_unclassified_manual_review';
+  let rule = 'fallback_no_specific_context_rule';
+
+  if (key === 'audit_audited' || key === 'audit_unaudited') {
+    if (key === 'audit_audited' && has('ارائه خواهد شد', 'خواهد شد', 'در آینده', 'سال آتی')) {
+      classification = 'future_or_later_financial_statement_reference';
+      rule = 'future_or_later_reference_language';
+    } else if (has('معاملات با اشخاص وابسته', 'صورت های مالی', 'گزارش حسابرس')) {
+      classification = 'other_financial_statement_or_audit_reference_manual_review';
+      rule = 'nearby_financial_statement_or_audit_reference';
+    } else {
+      classification = key === 'audit_unaudited'
+        ? 'unaudited_wording_mention_manual_review'
+        : 'audited_wording_mention_manual_review';
+      rule = 'audit_phrase_only_no_document_status_inference';
+    }
+  } else if (key === 'consolidated') {
+    if (has('شرکت های فرعی', 'زیرمجموعه', 'فهرست شرکت')) {
+      classification = 'subsidiary_or_group_consolidation_reference_not_document_scope';
+      rule = 'subsidiary_or_group_context_terms';
+    } else if (has('صورت های مالی تلفیقی', 'صورت مالی تلفیقی')) {
+      classification = 'financial_statement_scope_caption_candidate_manual_review';
+      rule = 'financial_statement_caption_terms';
+    } else {
+      classification = 'consolidation_wording_mention_manual_review';
+      rule = 'consolidation_phrase_only';
+    }
+  } else if (key === 'separate') {
+    classification = 'separate_statement_wording_mention_manual_review';
+    rule = 'separate_statement_phrase_only';
+  } else if (key === 'company_main') {
+    if (has('قابل انتساب به مالکان شرکت اصلی')) {
+      classification = 'profit_attribution_to_parent_owners_reference';
+      rule = 'parent_owner_profit_attribution_terms';
+    } else if (has('سرمایه گذاری') && has('شرکت های فرعی')) {
+      classification = 'parent_company_or_subsidiary_investment_note_reference';
+      rule = 'parent_company_and_subsidiary_investment_terms';
+    } else if (has('سرمایه گذاری') && has('ارزش بازار', 'تحصیل سهام')) {
+      classification = 'parent_company_equity_investment_or_market_value_note_reference';
+      rule = 'parent_company_equity_investment_terms';
+    } else if (has('تفکیک') && has('شرکت فولاد سبا', 'ظرفیت اسمی تولید')) {
+      classification = 'group_entity_relationship_or_production_note_reference';
+      rule = 'group_entity_relationship_terms';
+    } else if ((has('ظرفیت') || has('تولید')) && (has('شرکت های فرعی') || has('گروه'))) {
+      classification = 'group_capacity_or_production_comparison_reference';
+      rule = 'production_or_capacity_and_group_terms';
+    } else if (has('بازارگردان', 'بازارگردانی')) {
+      classification = 'market_making_operational_reference';
+      rule = 'market_maker_terms';
+    } else if (has('کمیته', 'هیات مدیره', 'هیئت مدیره')) {
+      classification = 'governance_or_management_reference';
+      rule = 'governance_terms';
+    } else if (has('درآمد', 'سود', 'عملیاتی')) {
+      classification = 'financial_performance_narrative_reference';
+      rule = 'financial_performance_terms';
+    } else {
+      classification = 'company_role_reference_manual_review';
+      rule = 'company_role_phrase_only';
+    }
+  }
+
+  return {
+    contextClassification: classification,
+    contextClassificationRule: rule,
+    contextClassificationDiagnosticOnly: true
+  };
+}
+
 function codalPilotExtractPeriodDates(value) {
   const text = codalPilotNormalizeDigits(codalPilotNormalizePdfText(value)).replace(/[٫٬]/g, ' ');
   const found = [];
@@ -7883,6 +7956,7 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], l
   for (const definition of scopeEvidenceDefinitions) {
     let count = 0;
     const examples = [];
+    const contextClassCounts = {};
     for (const source of scopeEvidenceSources) {
       for (const phrase of definition.phrases) {
         const basePattern = codalPilotFlexiblePdfRegex(phrase);
@@ -7894,15 +7968,19 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], l
         let match;
         while ((match = pattern.exec(source.text))) {
           count += 1;
+          const start = Math.max(0, match.index - 100);
+          const end = Math.min(source.text.length, match.index + match[0].length + 180);
+          const snippet = source.text.slice(start, end).replace(/\s+/g, ' ').trim();
+          const context = codalPilotClassifyScopeMentionContext(definition.key, snippet);
+          contextClassCounts[context.contextClassification] = (contextClassCounts[context.contextClassification] || 0) + 1;
           if (examples.length < 8) {
-            const start = Math.max(0, match.index - 100);
-            const end = Math.min(source.text.length, match.index + match[0].length + 180);
             examples.push({
               phrase,
               pageNumber: source.pageNumber,
               pageCharacterOffset: match.index,
               occurrenceIndex: count,
-              snippet: source.text.slice(start, end).replace(/\s+/g, ' ').trim()
+              snippet,
+              ...context
             });
           }
           // All current scope phrases are non-empty; retain a defensive guard
@@ -7917,6 +7995,8 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], l
       label: definition.label,
       count,
       countIsExact: true,
+      contextClassCounts,
+      contextClassificationDiagnosticOnly: true,
       examplesShown: examples.length,
       examplesTruncated: count > examples.length,
       examples
@@ -7941,6 +8021,7 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], l
     mentionCounts: scopeEvidenceCounts,
     mentionCountsAreExact: true,
     mentionCountingMethod: 'global_flexible_regex_per_extracted_pdf_page',
+    contextClassificationMethod: 'diagnostic_local_snippet_heuristics_no_scope_or_audit_inference',
     mentions: scopeEvidenceMentions,
     scopeVerified: false,
     auditStatusVerified: false,
@@ -8302,7 +8383,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.60-codal-scope-mention-count-correction',
+    version: 'v6.2.61-codal-scope-context-classification',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
