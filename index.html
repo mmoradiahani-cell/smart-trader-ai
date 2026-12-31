@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.41</title>
+  <title>Smart Trader AI v6.2.42</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.41 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.42 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -7056,7 +7056,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.41-codal-cashflow-semantic-signature',
+    version: 'v6.2.42-codal-attachment-linkage-diagnostic',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -7332,6 +7332,51 @@ async function runCodalPilot() {
     const pdfParsedOk = (report.checks.attachments?.items || []).filter(row => row.pdfExtraction?.parseOk).length;
     const pdfContentCluesConsistent = (report.checks.attachments?.items || []).filter(row => row.pdfExtraction?.evidence?.contentCluesConsistent).length;
     const pdfSupplementaryCluesConsistent = (report.checks.attachments?.items || []).filter(row => row.pdfExtraction?.evidence?.supplementaryContentCluesConsistent).length;
+    // Linkage is established from the same notice through two independent CODAL attachment indexes,
+    // then constrained by the exact TracingNo, PDF signature, and primary-document content clues.
+    // This creates a review candidate only; it never marks the statement as fully verified.
+    const attachmentRowsByTracingNo = report.checks.attachments?.items || [];
+    const attachmentRowsByMainTable = report.checks.attachmentsByMainTableRowID?.items || [];
+    const mainTableAttachmentIds = new Set(attachmentRowsByMainTable.map(row => String(row.id ?? '')).filter(Boolean));
+    const attachmentLinkedStatementCandidates = attachmentRowsByTracingNo.filter(row => {
+      const evidence = row.pdfExtraction?.evidence;
+      return Boolean(
+        statementAttachmentCandidate?.tracingNo &&
+        String(row.tracingNo ?? '') === String(statementAttachmentCandidate.tracingNo) &&
+        mainTableAttachmentIds.has(String(row.id ?? '')) &&
+        row.extensionSuggestsPdf && row.binary?.looksLikePdf &&
+        row.pdfExtraction?.parseOk &&
+        evidence?.documentRole === 'financial_statements_document' &&
+        evidence?.contentCluesConsistent === true &&
+        evidence?.issuerNameFoundInPdf === true &&
+        evidence?.expectedPeriodFoundInPdf === true
+      );
+    }).map(row => ({
+      attachmentId: row.id,
+      fileName: row.fileName,
+      tracingNo: row.tracingNo,
+      linkedByTracingNo: true,
+      linkedByMainTableRowIDAttachmentIndex: true,
+      pdfSignatureValid: true,
+      issuerContentClue: row.pdfExtraction.evidence.issuerNameMatchType,
+      expectedPeriodFoundInPdf: true,
+      unitClueCount: row.pdfExtraction.evidence.unitClues?.length || 0,
+      financialLineItemEvidenceCount: row.pdfExtraction.evidence.financialLineItemEvidenceCount || 0,
+      candidateForManualReview: true,
+      finalVerified: false
+    }));
+    report.checks.attachmentLinkageValidation = {
+      selectedNoticeTracingNo: statementAttachmentCandidate?.tracingNo || null,
+      selectedNoticeMainTableRowID: statementAttachmentCandidate?.mainTableRowID || null,
+      attachmentIdsReturnedByTracingNo: attachmentRowsByTracingNo.map(row => row.id),
+      attachmentIdsReturnedByMainTableRowID: attachmentRowsByMainTable.map(row => row.id),
+      attachmentLinkedStatementCandidates,
+      linkedCandidateCount: attachmentLinkedStatementCandidates.length,
+      verifiedStatementCount: 0,
+      note: 'پیوند پیوست از تطبیق شناسه پیگیری، اشتراک شناسه فایل در دو فهرست پیوست و شواهد محتوای PDF ساخته می‌شود؛ این وضعیت فقط نامزد بازبینی است و تأیید نهایی صورت مالی نیست.'
+    };
+    const statementContentCandidateCount = report.checks.statementContent.reduce((n, row) => n + (row.candidateForFurtherValidation || 0), 0);
+    const linkedStatementCandidateCount = statementContentCandidateCount + attachmentLinkedStatementCandidates.length;
     const primaryNumericExtractions = (report.checks.attachments?.items || []).map(row => row.pdfExtraction?.evidence?.numericalExtraction).filter(row => row?.applicable);
     const primaryStatementStructures = (report.checks.attachments?.items || []).map(row => row.pdfExtraction?.evidence?.statementStructure).filter(row => row?.applicable);
     const statementTypeLabels = { income_statement: 'صورت سود و زیان', financial_position: 'صورت وضعیت مالی', equity_changes: 'صورت تغییرات در حقوق مالکانه', cash_flows: 'صورت جریان وجوه نقد' };
@@ -7363,7 +7408,9 @@ async function runCodalPilot() {
       exactIssuerFinancialStatementNoticeCount: report.checks.specificPreparedData?.exactIssuerFinancialStatementNoticeCount ?? 0,
       selectedFinancialNoticeForAttachmentTest: Boolean(statementAttachmentCandidate),
       monthlyNoticeUsedAsFinancialReference: false,
-      linkedStatementCandidates: report.checks.statementContent.reduce((n,row)=>n+(row.candidateForFurtherValidation||0),0),
+      linkedStatementCandidates: linkedStatementCandidateCount,
+      statementContentLinkedCandidates: statementContentCandidateCount,
+      attachmentLinkedStatementCandidates: attachmentLinkedStatementCandidates.length,
       verifiedStatementCount: 0,
       validationPolicy: 'هیچ نامزد یا فایل پیوست بدون تکمیل تمام کنترل‌ها وارد تحلیل بنیادی نمی‌شود.',
       binaryAttachmentsDownloaded: binaryOk,
