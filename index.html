@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.67</title>
+  <title>Smart Trader AI v6.2.68</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.67 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.68 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6514,6 +6514,170 @@ function codalPilotExtractStatementNumericRows(text, expectedNotice, documentRol
   };
 }
 
+function codalPilotBuildBalanceSheetReconciliationDiagnostics(periodColumnMappingDiagnostics = [], tolerance = 2) {
+  // Use coordinate-derived period candidates only as diagnostic evidence.
+  // Independent arithmetic identities can support a mapping, but never verify
+  // the document scope, the table cell boundaries, or the financial statement.
+  const targetKeys = [
+    'totalAssets', 'currentAssets', 'nonCurrentAssets',
+    'totalLiabilities', 'currentLiabilities', 'nonCurrentLiabilities',
+    'totalEquity', 'equityAndLiabilities'
+  ];
+  const pages = (Array.isArray(periodColumnMappingDiagnostics) ? periodColumnMappingDiagnostics : [])
+    .filter(item => item && item.statementType === 'financial_position');
+
+  return pages.map(page => {
+    const headerPeriods = [...new Set((page.headerAnchors || [])
+      .map(anchor => String(anchor?.date || '').trim()).filter(Boolean))];
+    const valueCandidatesByKeyAndPeriod = {};
+
+    for (const row of (page.rows || [])) {
+      const rowKeys = (row.keyCandidates || []).filter(key => targetKeys.includes(key));
+      for (const key of rowKeys) {
+        for (const item of (row.values || [])) {
+          const periodDate = String(item?.matchedPeriodDate || '').trim();
+          const value = Number(item?.value);
+          if (!periodDate || !Number.isFinite(value)) continue;
+          const centerDate = String(item?.nearestHeaderCenterDate || '').trim();
+          const rightEdgeDate = String(item?.nearestHeaderRightEdgeDate || '').trim();
+          const centerDelta = item?.nearestHeaderCenterDeltaX == null
+            ? null : Number(item.nearestHeaderCenterDeltaX);
+          const rightEdgeDelta = item?.nearestHeaderRightEdgeDeltaX == null
+            ? null : Number(item.nearestHeaderRightEdgeDeltaX);
+          const geometryAgreement = centerDate === periodDate
+            && rightEdgeDate === periodDate
+            && Number.isFinite(centerDelta) && centerDelta <= 48
+            && Number.isFinite(rightEdgeDelta) && rightEdgeDelta <= 48;
+          valueCandidatesByKeyAndPeriod[key] ||= {};
+          valueCandidatesByKeyAndPeriod[key][periodDate] ||= [];
+          valueCandidatesByKeyAndPeriod[key][periodDate].push({
+            value,
+            rawValue: item.rawValue ?? null,
+            periodDate,
+            geometryAgreement,
+            nearestHeaderCenterDate: centerDate || null,
+            nearestHeaderCenterDeltaX: centerDelta,
+            nearestHeaderRightEdgeDate: rightEdgeDate || null,
+            nearestHeaderRightEdgeDeltaX: rightEdgeDelta,
+            diagnosticOnly: true
+          });
+        }
+      }
+    }
+
+    const resolveValue = (key, periodDate) => {
+      const candidates = valueCandidatesByKeyAndPeriod[key]?.[periodDate] || [];
+      return candidates.length === 1 ? candidates[0] : null;
+    };
+    const rowMappingEvidence = targetKeys.map(key => ({
+      key,
+      periodCandidates: headerPeriods.map(periodDate => {
+        const candidates = valueCandidatesByKeyAndPeriod[key]?.[periodDate] || [];
+        const selected = candidates.length === 1 ? candidates[0] : null;
+        return {
+          periodDate,
+          candidateCount: candidates.length,
+          rawValue: selected?.rawValue ?? null,
+          value: selected?.value ?? null,
+          geometryAgreement: selected?.geometryAgreement ?? false,
+          mappingCandidateStatus: candidates.length !== 1
+            ? 'missing_or_multiple_coordinate_candidates'
+            : (selected.geometryAgreement
+              ? 'header_left_center_and_right_edge_agree_candidate'
+              : 'header_geometry_views_disagree_or_exceed_tolerance'),
+          diagnosticOnly: true
+        };
+      }),
+      diagnosticOnly: true
+    }));
+
+    const periods = headerPeriods.map(periodDate => {
+      const rowValues = {};
+      for (const key of targetKeys) rowValues[key] = resolveValue(key, periodDate)?.value ?? null;
+      const requiredRowsMapped = targetKeys.every(key => {
+        const selected = resolveValue(key, periodDate);
+        return Boolean(selected && selected.geometryAgreement);
+      });
+      const makeCheck = (key, label, actual, calculated) => {
+        const assessed = Number.isFinite(actual) && Number.isFinite(calculated);
+        const difference = assessed ? actual - calculated : null;
+        return {
+          key,
+          label,
+          actual: assessed ? actual : null,
+          calculated: assessed ? calculated : null,
+          difference,
+          toleranceSourceUnits: tolerance,
+          status: !assessed
+            ? 'not_assessed_missing_or_ambiguous_values'
+            : (Math.abs(difference) <= tolerance ? 'passed_within_tolerance' : 'difference_requires_review'),
+          diagnosticOnly: true
+        };
+      };
+      const checks = [
+        makeCheck('assetsEqualEquityAndLiabilities', 'جمع دارایی‌ها = جمع حقوق مالکانه و بدهی‌ها',
+          rowValues.totalAssets, rowValues.equityAndLiabilities),
+        makeCheck('assetsComponentsReconcile', 'دارایی جاری + دارایی غیرجاری = جمع دارایی‌ها',
+          rowValues.totalAssets,
+          Number.isFinite(rowValues.currentAssets) && Number.isFinite(rowValues.nonCurrentAssets)
+            ? rowValues.currentAssets + rowValues.nonCurrentAssets : null),
+        makeCheck('liabilityComponentsReconcile', 'بدهی جاری + بدهی غیرجاری = جمع بدهی‌ها',
+          rowValues.totalLiabilities,
+          Number.isFinite(rowValues.currentLiabilities) && Number.isFinite(rowValues.nonCurrentLiabilities)
+            ? rowValues.currentLiabilities + rowValues.nonCurrentLiabilities : null),
+        makeCheck('equityPlusLiabilitiesReconcile', 'حقوق مالکانه + بدهی‌ها = جمع دارایی‌ها',
+          rowValues.totalAssets,
+          Number.isFinite(rowValues.totalEquity) && Number.isFinite(rowValues.totalLiabilities)
+            ? rowValues.totalEquity + rowValues.totalLiabilities : null)
+      ];
+      return {
+        periodDate,
+        rowValues,
+        requiredRowsMappedWithIndependentGeometryAgreement: requiredRowsMapped,
+        checks,
+        checksPassed: checks.filter(check => check.status === 'passed_within_tolerance').length,
+        checksFailed: checks.filter(check => check.status === 'difference_requires_review').length,
+        checksNotAssessed: checks.filter(check => check.status === 'not_assessed_missing_or_ambiguous_values').length,
+        allChecksPassed: checks.every(check => check.status === 'passed_within_tolerance'),
+        diagnosticOnly: true
+      };
+    });
+
+    const requiredRowsCompleteAcrossPeriods = headerPeriods.length >= 2
+      && periods.length === headerPeriods.length
+      && periods.every(period => period.requiredRowsMappedWithIndependentGeometryAgreement);
+    const checksPassed = periods.reduce((sum, period) => sum + period.checksPassed, 0);
+    const checksFailed = periods.reduce((sum, period) => sum + period.checksFailed, 0);
+    const checksNotAssessed = periods.reduce((sum, period) => sum + period.checksNotAssessed, 0);
+    const allChecksPassed = periods.length > 0 && periods.every(period => period.allChecksPassed);
+
+    return {
+      statementType: 'financial_position',
+      page: page.page ?? null,
+      headerPeriods,
+      requiredRowKeys: targetKeys,
+      rowMappingEvidence,
+      periods,
+      requiredRowsCompleteAcrossPeriods,
+      checksPassed,
+      checksFailed,
+      checksNotAssessed,
+      overallStatus: requiredRowsCompleteAcrossPeriods && allChecksPassed
+        ? 'geometry_mapping_and_balance_sheet_identities_consistent_manual_review'
+        : (checksFailed > 0
+          ? 'balance_sheet_identity_difference_requires_review'
+          : 'incomplete_or_ambiguous_balance_sheet_mapping_manual_review'),
+      geometryMappingConsistent: requiredRowsCompleteAcrossPeriods,
+      accountingIdentitiesConsistent: allChecksPassed,
+      mappingVerified: false,
+      statementVerified: false,
+      scoringEligible: false,
+      diagnosticOnly: true,
+      note: 'هم‌راستایی عدد با سرستون تاریخ از مختصات و سازگاری معادلات ترازنامه شواهد مستقلِ پشتیبان می‌سازند؛ این کنترل‌ها به‌تنهایی مرز سلول، دامنه مستقل/تلفیقی، واحد سند یا صحت نهایی صورت مالی را تأیید نمی‌کنند.'
+    };
+  });
+}
+
 function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statementStructure, expectedNotice, layoutPages = []) {
   // Diagnostic-only extraction from PDF.js positioned text items. A candidate is
   // accepted only when its label and numeric tokens occur on the same visual row.
@@ -7276,6 +7440,9 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
       });
     }
   }
+  const balanceSheetReconciliationDiagnostics = codalPilotBuildBalanceSheetReconciliationDiagnostics(
+    periodColumnMappingDiagnostics, 2
+  );
   // The equity-change PDF page has a matrix-like layout: labels and numbers do
   // not always share the same y-baseline. Record vertical x-lanes as a separate
   // diagnostic so that same-x evidence can be inspected without asserting a match.
@@ -7529,6 +7696,8 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
     periodColumnMappingDiagnostics,
     periodColumnMappingDiagnosticsCount: periodColumnMappingDiagnostics.reduce((sum, item) => sum + item.mappedRowCount, 0),
     cashFlowReconciliationDiagnostics,
+    balanceSheetReconciliationDiagnostics,
+    balanceSheetReconciliationDiagnosticsCount: balanceSheetReconciliationDiagnostics.length,
     visualLayoutDiagnosticsPageCount: visualLayoutDiagnostics.length,
     scoringEligible: false,
     extractionMethod: 'PDF.js raw and viewport-transformed text-item coordinates; per-item text baseline rotation diagnostics; perpendicular-axis equity row clustering; date-header column alignment diagnostics; equity matrix lane diagnostics; semantic rejection of before-financing subtotal rows; split-digit normalization; no automatic fundamental scoring',
@@ -8657,7 +8826,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.67-codal-normalized-caption-context-evidence',
+    version: 'v6.2.68-codal-balance-sheet-coordinate-reconciliation-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -8996,6 +9165,15 @@ async function runCodalPilot() {
     const arithmeticPeriodChecksNotAssessed = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticPeriodChecksNotAssessed || 0), 0);
     const arithmeticPeriodChecksTotal = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticPeriodChecksTotal || 0), 0);
     const arithmeticPeriodChecksAssessed = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticPeriodChecksAssessed || 0), 0);
+    const balanceSheetDiagnostics = (report.checks.attachments?.items || []).flatMap(row =>
+      row.pdfExtraction?.evidence?.supplementaryStatementDiagnostics?.balanceSheetReconciliationDiagnostics || []
+    );
+    const balanceSheetCoordinateChecksPassed = balanceSheetDiagnostics.reduce((sum, item) => sum + (item.checksPassed || 0), 0);
+    const balanceSheetCoordinateChecksFailed = balanceSheetDiagnostics.reduce((sum, item) => sum + (item.checksFailed || 0), 0);
+    const balanceSheetCoordinateChecksNotAssessed = balanceSheetDiagnostics.reduce((sum, item) => sum + (item.checksNotAssessed || 0), 0);
+    const balanceSheetPeriodsWithGeometryAgreement = balanceSheetDiagnostics.reduce((sum, item) =>
+      sum + (item.periods || []).filter(period => period.requiredRowsMappedWithIndependentGeometryAgreement).length, 0
+    );
     report.summary = {
       specificNoticeCount: report.checks.specificPreparedData?.returnedCount ?? null,
       exactFooladIssuerNoticeCount: report.checks.specificPreparedData?.exactIssuerRecordCount ?? null,
@@ -9034,6 +9212,11 @@ async function runCodalPilot() {
       primaryStatementArithmeticPeriodChecksNotAssessed: arithmeticPeriodChecksNotAssessed,
       primaryStatementArithmeticPeriodChecksAssessed: arithmeticPeriodChecksAssessed,
       primaryStatementArithmeticPeriodChecksTotal: arithmeticPeriodChecksTotal,
+      balanceSheetCoordinateArithmeticChecksPassed: balanceSheetCoordinateChecksPassed,
+      balanceSheetCoordinateArithmeticChecksFailed: balanceSheetCoordinateChecksFailed,
+      balanceSheetCoordinateArithmeticChecksNotAssessed: balanceSheetCoordinateChecksNotAssessed,
+      balanceSheetPeriodsWithGeometryAgreement: balanceSheetPeriodsWithGeometryAgreement,
+      balanceSheetCoordinateDiagnosticsOnly: true,
       primaryStatementNumericExtractionDiagnosticOnly: true,
       pdfTextExtractionMeansFinancialStatementVerified: false,
       binaryDownloadMeansContentVerified: false,
@@ -9045,7 +9228,7 @@ async function runCodalPilot() {
     const exactCount = report.checks.specificPreparedData?.exactIssuerRecordCount ?? 0;
     const relatedCount = report.checks.specificPreparedData?.symbolLinkedOtherIssuerCount ?? 0;
     const financialNoticeCount = report.checks.specificPreparedData?.exactIssuerFinancialStatementNoticeCount ?? 0;
-    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ PDFهای دریافت و امضاشده: ${pdfBinaryOk}؛ PDFهای متن‌خوانی‌شده: ${pdfParsedOk}؛ صورت‌های مالی دارای سرنخ‌های محتوایی همساز: ${pdfContentCluesConsistent}؛ گزارش‌های تفسیری دارای سرنخ‌های تکمیلی: ${pdfSupplementaryCluesConsistent}؛ انواع صورت مالی اصلی شناسایی‌شده: ${detectedStatementTypeLabels.join('، ') || 'هیچ‌کدام'}؛ انواع فاقد تأیید ساختاری: ${missingStatementTypeLabels.join('، ') || 'هیچ‌کدام'}؛ ردیف‌های عددی صورت مالی: ${numericRowsExtracted}؛ کنترل‌های حسابی کامل: ${arithmeticChecksPassed}؛ کنترل‌های ناقص/فاقد ردیف کافی: ${arithmeticChecksPartial + arithmeticChecksNotRun}؛ کنترل‌های دارای مغایرت واقعی: ${arithmeticChecksFailed}؛ دوره‌های قابل ارزیابیِ موفق: ${arithmeticPeriodChecksPassed}/${arithmeticPeriodChecksAssessed}؛ کل دوره‌های محاسباتی شامل ارزیابی‌نشده: ${arithmeticPeriodChecksTotal}؛ دوره‌های فاقد برچسب هم‌تراز و ارزیابی‌نشده: ${arithmeticPeriodChecksNotAssessed}؛ دوره‌های دارای مغایرت واقعی: ${arithmeticPeriodChecksFailed}. هنوز هیچ داده بنیادی تأیید نشده است.`;
+    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ PDFهای دریافت و امضاشده: ${pdfBinaryOk}؛ PDFهای متن‌خوانی‌شده: ${pdfParsedOk}؛ صورت‌های مالی دارای سرنخ‌های محتوایی همساز: ${pdfContentCluesConsistent}؛ گزارش‌های تفسیری دارای سرنخ‌های تکمیلی: ${pdfSupplementaryCluesConsistent}؛ انواع صورت مالی اصلی شناسایی‌شده: ${detectedStatementTypeLabels.join('، ') || 'هیچ‌کدام'}؛ انواع فاقد تأیید ساختاری: ${missingStatementTypeLabels.join('، ') || 'هیچ‌کدام'}؛ ردیف‌های عددی صورت مالی: ${numericRowsExtracted}؛ کنترل‌های حسابی کامل: ${arithmeticChecksPassed}؛ کنترل‌های ناقص/فاقد ردیف کافی: ${arithmeticChecksPartial + arithmeticChecksNotRun}؛ کنترل‌های دارای مغایرت واقعی: ${arithmeticChecksFailed}؛ دوره‌های قابل ارزیابیِ موفق: ${arithmeticPeriodChecksPassed}/${arithmeticPeriodChecksAssessed}؛ کل دوره‌های محاسباتی شامل ارزیابی‌نشده: ${arithmeticPeriodChecksTotal}؛ دوره‌های فاقد برچسب هم‌تراز و ارزیابی‌نشده: ${arithmeticPeriodChecksNotAssessed}؛ دوره‌های دارای مغایرت واقعی: ${arithmeticPeriodChecksFailed}؛ کنترل‌های حسابی ترازنامه بر پایه مختصات (تشخیصی): ${balanceSheetCoordinateChecksPassed} موفق، ${balanceSheetCoordinateChecksFailed} مغایر و ${balanceSheetCoordinateChecksNotAssessed} ارزیابی‌نشده؛ تاریخ‌های دارای هم‌راستایی هندسی همه ردیف‌های کلیدی: ${balanceSheetPeriodsWithGeometryAgreement}. هنوز هیچ داده بنیادی تأیید نشده است.`;
     report.summaryText = summaryText;
     output.textContent = JSON.stringify(report, null, 2);
     status.textContent = summaryText;
