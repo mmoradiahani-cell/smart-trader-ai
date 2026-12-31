@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.58</title>
+  <title>Smart Trader AI v6.2.59</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.58 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.59 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -7865,6 +7865,72 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], l
   if (compactText.includes('صورتهایمالیجداگانه') || compactText.includes('صورتهایمالیمنفرد')) consolidationClues.push('صورت مالی جداگانه/منفرد');
   const companyRoleMentions = compactText.includes('شرکتاصلی') ? ['شرکت اصلی'] : [];
 
+  // Preserve document-wide mentions as contextual evidence, never as proof of
+  // standalone/consolidated scope or audit status. A word can occur in a narrative
+  // section, so retain page and nearby text for manual inspection.
+  const scopeEvidenceDefinitions = [
+    { key: 'consolidated', label: 'تلفیقی', phrases: ['تلفیقی'] },
+    { key: 'separate', label: 'صورت مالی جداگانه/منفرد', phrases: ['صورت مالی جداگانه', 'صورت های مالی جداگانه', 'صورت مالی منفرد', 'صورت های مالی منفرد'] },
+    { key: 'company_main', label: 'شرکت اصلی', phrases: ['شرکت اصلی'] },
+    { key: 'audit_unaudited', label: 'حسابرسی نشده', phrases: ['حسابرسی نشده'] },
+    { key: 'audit_audited', label: 'حسابرسی شده', phrases: ['حسابرسی شده'] }
+  ];
+  const scopeEvidenceSources = Array.isArray(pageTexts) && pageTexts.length
+    ? pageTexts.map((value, index) => ({ pageNumber: index + 1, text: codalPilotNormalizeDigits(codalPilotNormalizePdfText(value || '')) }))
+    : [{ pageNumber: null, text: normalizedText }];
+  const scopeEvidenceMentions = [];
+  const scopeEvidenceCounts = {};
+  for (const definition of scopeEvidenceDefinitions) {
+    let count = 0;
+    const examples = [];
+    for (const source of scopeEvidenceSources) {
+      for (const phrase of definition.phrases) {
+        const pattern = codalPilotFlexiblePdfRegex(phrase);
+        if (!pattern) continue;
+        pattern.lastIndex = 0;
+        let match;
+        while ((match = pattern.exec(source.text)) && count < 100) {
+          count += 1;
+          if (examples.length < 8) {
+            const start = Math.max(0, match.index - 100);
+            const end = Math.min(source.text.length, match.index + match[0].length + 180);
+            examples.push({
+              phrase,
+              pageNumber: source.pageNumber,
+              snippet: source.text.slice(start, end).replace(/\s+/g, ' ').trim()
+            });
+          }
+          if (!match[0].length) pattern.lastIndex += 1;
+        }
+      }
+    }
+    scopeEvidenceCounts[definition.key] = count;
+    if (count) scopeEvidenceMentions.push({ key: definition.key, label: definition.label, count, examples });
+  }
+  const hasConsolidatedMention = (scopeEvidenceCounts.consolidated || 0) > 0;
+  const hasSeparateMention = (scopeEvidenceCounts.separate || 0) > 0;
+  const hasCompanyMainMention = (scopeEvidenceCounts.company_main || 0) > 0;
+  let documentScopeEvidenceStatus = 'no_scope_clue_found';
+  if (hasConsolidatedMention && hasSeparateMention) documentScopeEvidenceStatus = 'both_consolidated_and_separate_mentions_manual_review';
+  else if (hasConsolidatedMention && hasCompanyMainMention) documentScopeEvidenceStatus = 'consolidated_and_company_main_mentions_manual_review';
+  else if (hasConsolidatedMention) documentScopeEvidenceStatus = 'consolidated_mention_manual_review';
+  else if (hasSeparateMention) documentScopeEvidenceStatus = 'separate_statement_mention_manual_review';
+  else if (hasCompanyMainMention) documentScopeEvidenceStatus = 'company_main_mention_only_manual_review';
+  const scopeEvidenceDiagnostics = {
+    noticeAuditStatusFromTitle: auditStatusFromNotice,
+    pdfAuditMentionCounts: {
+      audited: scopeEvidenceCounts.audit_audited || 0,
+      unaudited: scopeEvidenceCounts.audit_unaudited || 0
+    },
+    documentScopeEvidenceStatus,
+    mentionCounts: scopeEvidenceCounts,
+    mentions: scopeEvidenceMentions,
+    scopeVerified: false,
+    auditStatusVerified: false,
+    diagnosticOnly: true,
+    note: 'ذکر واژه در کل PDF ممکن است در متن تفسیری یا ارجاع به صورت‌های دیگر باشد؛ این شواهد به‌تنهایی مستقل/تلفیقی یا حسابرسی را تعیین نمی‌کنند.'
+  };
+
   const labels = [
     'صورت وضعیت مالی', 'صورت سود و زیان', 'سود و زیان جامع', 'صورت جریان وجوه نقد',
     'صورت تغییرات در حقوق مالکانه', 'درآمدهای عملیاتی', 'بهای تمام شده درآمدهای عملیاتی',
@@ -7933,6 +7999,7 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], l
     auditStatusFromNotice,
     consolidationClues,
     companyRoleMentions,
+    scopeEvidenceDiagnostics,
     financialLineItemEvidenceCount: financialLineItemEvidence.length,
     financialLineItemEvidence,
     numericalExtraction,
@@ -8218,7 +8285,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.58-codal-ordered-column-sequence-evidence',
+    version: 'v6.2.59-codal-scope-mention-context-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
