@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.28</title>
+  <title>Smart Trader AI v6.2.29</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.28 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.29 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -5949,13 +5949,11 @@ function codalPilotNormalizeIssuerName(value) {
     .replace(/سهامیعام|سهامیخاص/g, '');
 }
 
-// A symbol link is not proof that the publisher is the listed parent company.
-// Prefer an exact publisher-name match; only fall back to symbol when the name is absent.
+// Strict identity gate: symbol/title similarity is never a substitute for publisher identity.
+// Missing publisher name is UNKNOWN, not an exact issuer match.
 function codalPilotIsFooladIssuer(row) {
   const rawName = String(row.issuerName || '').trim();
-  if (rawName) return codalPilotNormalizeIssuerName(rawName) === 'فولادمبارکهاصفهان';
-  const symbol = normalizeFaText(String(row.symbol || '')).replace(/\s+/g, '');
-  return symbol === 'فولاد';
+  return Boolean(rawName) && codalPilotNormalizeIssuerName(rawName) === 'فولادمبارکهاصفهان';
 }
 
 function codalPilotIsFooladSymbolLinked(row) {
@@ -5963,9 +5961,20 @@ function codalPilotIsFooladSymbolLinked(row) {
   return symbol === 'فولاد';
 }
 
+// A title can mention a parent company while belonging to a subsidiary or related entity.
+// Therefore this helper accepts only a full normalized-name equality and remains a title clue,
+// never proof of issuer identity.
 function codalPilotTitleNamesFooladIssuer(title) {
-  const normalized = codalPilotNormalizeIssuerName(title);
-  return normalized.includes('فولادمبارکهاصفهان');
+  return codalPilotNormalizeIssuerName(title) === 'فولادمبارکهاصفهان';
+}
+
+function codalPilotIssuerIdentityStatus(row) {
+  const rawName = String(row?.issuerName || '').trim();
+  if (!rawName) return { status: 'unknown', reason: 'نام ناشر در رکورد موجود نیست؛ نماد به‌تنهایی اثبات هویت نیست.' };
+  if (codalPilotNormalizeIssuerName(rawName) !== 'فولادمبارکهاصفهان') {
+    return { status: 'mismatch', reason: 'نام ناشر با نام رسمی مورد انتظار تطبیق کامل ندارد.' };
+  }
+  return { status: 'name_exact_only', reason: 'نام ناشر دقیقاً تطبیق دارد؛ برای تأیید نهایی باید شناسه ناشر و پیوند اطلاعیه/صورت مالی نیز تطبیق داده شود.' };
 }
 
 function codalPilotDateSortKey(row) {
@@ -6047,7 +6056,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal validation pilot',
-    version: 'v6.2.28-codal-issuer-control-pilot',
+    version: 'v6.2.29-strict-issuer-validation-pilot',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -6079,7 +6088,7 @@ async function runCodalPilot() {
         exactIssuerMatchedMonthlyCount: ownMonthly.length,
         symbolLinkedOtherIssuerSamples: symbolLinkedOtherIssuers.slice(0, 12),
         recentExactIssuerRecords: exactIssuerRows.slice().sort((a, b) => codalPilotDateSortKey(b).localeCompare(codalPilotDateSortKey(a))).slice(0, 20),
-        warning: 'symbol=فولاد فقط رابطه اطلاعیه با نماد را نشان می‌دهد؛ ناشر فقط با تطبیق دقیق نام شرکت پذیرفته می‌شود. پنجره ۵۰۰ رکوردی الزاماً کل تاریخچه کدال نیست.'
+        warning: 'symbol=فولاد فقط رابطه اطلاعیه با نماد را نشان می‌دهد؛ نام خالی وضعیت ناشر را نامشخص می‌کند و هرگز با نماد جایگزین نمی‌شود. پنجره ۵۰۰ رکوردی الزاماً کل تاریخچه کدال نیست.'
       };
     } catch (error) {
       report.checks.specificPreparedData = { transportOk: false, error: error.message };
@@ -6280,7 +6289,9 @@ async function runCodalPilot() {
       statementRecordsReturned: statementEntries,
       exactFooladIssuerTitleMatchesInStatements: statementExactTitleMatches,
       statementIssuerAndPeriodVerified: 0,
+      statementIssuerAndPeriodVerificationMethod: 'در این نسخه هنوز تطبیق شناسه ناشر، پیوند TracingNo/MainTableRowID، نوع گزارش و دوره مالی پیاده‌سازی نشده؛ صفر، شمارش نتیجه اعتبارسنجی موفق نیست.',
       binaryAttachmentsDownloaded: binaryOk,
+      binaryDownloadMeansContentVerified: false,
       fundamentalScoringEnabled: false,
       decision: 'هیچ داده این پایلوت وارد تحلیل بنیادی یا رتبه‌بندی نمی‌شود.'
     };
