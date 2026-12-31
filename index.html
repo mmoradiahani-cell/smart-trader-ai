@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.65</title>
+  <title>Smart Trader AI v6.2.66</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.65 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.66 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -7927,18 +7927,28 @@ function codalPilotScanOpeningScopeCaptions(scopeEvidenceSources = [], pageLimit
   const financialStatementCaptionCandidates = [];
   const excludedMatches = [];
   let excludedMatchCount = 0;
-  const pages = scannedSources.map(source => ({
-    pageNumber: source.pageNumber,
-    textLength: String(source.text || '').length,
-    openingPreview: String(source.text || '').slice(0, 320)
-  }));
+  const pages = scannedSources.map(source => {
+    const rawText = String(source.text || '');
+    const normalizedText = codalPilotNormalizePdfText(rawText);
+    return {
+      pageNumber: source.pageNumber,
+      textLength: rawText.length,
+      normalizedTextLength: normalizedText.length,
+      openingPreview: rawText.slice(0, 320),
+      normalizedOpeningPreview: normalizedText.slice(0, 420),
+      normalizationAppliedForMatching: true
+    };
+  });
   const isSubsidiaryContext = compact => [
     'شرکت های فرعی', 'شرکت های وابسته', 'فهرست شرکت', 'زیرمجموعه', 'مشمول تلفیق'
   ].some(term => compact.includes(codalPilotCompactPdfText(term)));
 
   const scanSource = (source, sourceMethod) => {
     const pageNumber = Number(source.pageNumber || 0);
-    const pageText = String(source.text || '');
+    const rawPageText = String(source.text || '');
+    // Match against normalized text, not the raw PDF.js glyph stream. NFKC
+    // converts Arabic Presentation Forms (ﻣﻴﺎﻧﺪﻭﺭﻩ) into searchable letters.
+    const pageText = codalPilotNormalizePdfText(rawPageText);
     if (!pageNumber || !pageText) return;
     for (const definition of definitions) {
       const basePattern = codalPilotFlexiblePdfRegex(definition.phrase);
@@ -7958,6 +7968,7 @@ function codalPilotScanOpeningScopeCaptions(scopeEvidenceSources = [], pageLimit
           phrase: definition.phrase,
           pageNumber,
           pageCharacterOffset: match.index,
+          offsetBasis: 'normalized_pdf_text',
           sourceMethod,
           snippet,
           classification: candidate
@@ -7993,6 +8004,7 @@ function codalPilotScanOpeningScopeCaptions(scopeEvidenceSources = [], pageLimit
             phrase: definition.phrase,
             pageNumber,
             pageCharacterOffset: match.index,
+            offsetBasis: 'normalized_pdf_text',
             sourceMethod,
             snippet: pageText.slice(start, end).replace(/\s+/g, ' ').trim(),
             scopeType: 'not_determined_by_generic_caption',
@@ -8053,6 +8065,8 @@ function codalPilotScanOpeningScopeCaptions(scopeEvidenceSources = [], pageLimit
         positionedItemCount: items.length,
         reconstructedRowCount: rows.length,
         reconstructedTextLength: reconstructedText.length,
+        normalizedReconstructedTextLength: codalPilotNormalizePdfText(reconstructedText).length,
+        normalizationAppliedForMatching: true,
         scopeCandidateCount: candidates.length - beforeScopeCandidates,
         genericCaptionCandidateCount: financialStatementCaptionCandidates.length - beforeCaptionCandidates,
         reconstructedPreview: reconstructedText.slice(0, 1400),
@@ -8624,7 +8638,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.65-codal-geometry-execution-and-generic-caption-diagnostics',
+    version: 'v6.2.66-codal-presentation-form-normalized-scope-caption-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
