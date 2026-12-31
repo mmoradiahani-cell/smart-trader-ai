@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.57</title>
+  <title>Smart Trader AI v6.2.58</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.57 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.58 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6959,7 +6959,32 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
       const rows = (sectionRows?.rows || []).filter(row => row.page === pageNumber && row.valueCount > 0);
       const anchorSelection = periodHeaderAnchorsForPage(pageNumber, rows);
       const anchors = anchorSelection.anchors;
+      const statementResult = results.find(item => item.statementType === type);
+      const selectedSemanticCandidates = statementResult?.candidates || [];
+      const rejectedSemanticRowsForPage = (statementResult?.selectionDiagnostics?.rejectedSemanticRows || [])
+        .filter(item => item.page === pageNumber);
       const mappedRows = rows.map(row => {
+        const rejectedSemanticMatch = type === 'cash_flows'
+          && (row.matchedKeys || []).includes('financingCashFlow')
+          ? rejectedSemanticRowsForPage.find(item =>
+              item.key === 'financingCashFlow'
+              && Math.abs(Number(item.sourceY) - Number(row.sourceYMin)) <= 5
+            ) || null
+          : null;
+        const selectedSemanticMatch = type === 'cash_flows'
+          && (row.matchedKeys || []).includes('financingCashFlow')
+          ? selectedSemanticCandidates.find(item =>
+              item.key === 'financingCashFlow'
+              && Math.abs(Number(item.sourceY) - Number(row.sourceYMin)) <= 5
+            ) || null
+          : null;
+        const semanticGateStatus = rejectedSemanticMatch
+          ? 'rejected_by_semantic_guard'
+          : selectedSemanticMatch
+            ? 'selected_semantic_candidate'
+            : (type === 'cash_flows' && (row.matchedKeys || []).includes('financingCashFlow')
+              ? 'not_matched_to_semantic_candidate'
+              : 'not_applicable');
         const mappedValues = (row.numericItemCoordinates || []).map((coordinate, index) => {
           const numericX = Number.isFinite(Number(coordinate.viewportX))
             ? Number(coordinate.viewportX) : Number(coordinate.x);
@@ -7009,6 +7034,9 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
           keyCandidates: row.matchedKeys || [],
           labelCandidates: row.matchedLabels || [],
           sourceY: row.sourceYMin,
+          semanticGateStatus,
+          semanticRejectionReason: rejectedSemanticMatch?.reason || null,
+          semanticGateDiagnosticOnly: true,
           values: mappedValues,
           rowMappingStatus: mappedValues.length && mappedValues.every(item => item.periodRoleCandidate !== 'unmapped_or_ambiguous')
             ? 'all_numeric_items_geometrically_aligned_unverified'
@@ -7092,6 +7120,9 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
               sourceY: row.sourceY,
               keyCandidates: row.keyCandidates,
               labelCandidates: row.labelCandidates,
+              semanticGateStatus: row.semanticGateStatus || 'not_applicable',
+              semanticRejectionReason: row.semanticRejectionReason || null,
+              semanticGateDiagnosticOnly: true,
               headerCount: headerOrder.length,
               numericValueCount: numericOrder.length,
               pairedCount,
@@ -8187,7 +8218,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.57-codal-ordered-column-sequence-evidence',
+    version: 'v6.2.58-codal-ordered-column-sequence-evidence',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
