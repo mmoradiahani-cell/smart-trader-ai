@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.33</title>
+  <title>Smart Trader AI v6.2.34</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.33 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.34 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6087,6 +6087,21 @@ async function codalPilotLoadPdfJs() {
   return codalPilotPdfJsModulePromise;
 }
 
+function codalPilotNormalizePdfText(value) {
+  // PDF.js may expose Arabic Presentation Forms and compatibility glyphs.
+  // NFKC converts those forms before Persian/Arabic spelling normalization.
+  return normalizeFaText(String(value || '').normalize('NFKC'))
+    .replace(/[\u0640]/g, '')
+    .replace(/[ۀة]/g, 'ه')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/[ى]/g, 'ی')
+    .replace(/[ك]/g, 'ک')
+    .replace(/[ي]/g, 'ی')
+    .replace(/[\u200c\u200d\u200e\u200f\ufeff]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function codalPilotNormalizeDigits(value) {
   return String(value || '').replace(/[۰-۹٠-٩]/g, ch => {
     const fa = '۰۱۲۳۴۵۶۷۸۹';
@@ -6096,49 +6111,86 @@ function codalPilotNormalizeDigits(value) {
   });
 }
 
+function codalPilotCompactPdfText(value) {
+  return codalPilotNormalizeDigits(codalPilotNormalizePdfText(value))
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '');
+}
+
 function codalPilotExtractPeriodDates(value) {
-  const text = codalPilotNormalizeDigits(value).replace(/[٫٬]/g, ' ');
+  const text = codalPilotNormalizeDigits(codalPilotNormalizePdfText(value)).replace(/[٫٬]/g, ' ');
   const found = [];
-  const regex = /((?:13|14)\d{2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(\d{1,2})/g;
+  const addDate = (year, month, day) => {
+    const m = Number(month), d = Number(day);
+    if (!/^1[34]\d{2}$/.test(String(year)) || m < 1 || m > 12 || d < 1 || d > 31) return;
+    const date = `${year}/${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}`;
+    if (!found.includes(date)) found.push(date);
+  };
+
+  // Numeric dates in Persian, Arabic-Indic, or Latin digits.
+  const numeric = /((?:13|14)\d{2})\s*[\/.-]\s*(\d{1,2})\s*[\/.-]\s*(\d{1,2})/g;
   let match;
-  while ((match = regex.exec(text)) && found.length < 20) {
-    const month = Number(match[2]);
-    const day = Number(match[3]);
-    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      const date = `${match[1]}/${String(month).padStart(2, '0')}/${String(day).padStart(2, '0')}`;
-      if (!found.includes(date)) found.push(date);
-    }
+  while ((match = numeric.exec(text)) && found.length < 40) addDate(match[1], match[2], match[3]);
+
+  // Dates written with Persian month names, e.g. «31 شهریور 1405».
+  const monthMap = {
+    'فروردین': 1, 'اردیبهشت': 2, 'خرداد': 3, 'تیر': 4, 'مرداد': 5,
+    'شهریور': 6, 'مهر': 7, 'آبان': 8, 'آذر': 9, 'دی': 10, 'بهمن': 11, 'اسفند': 12
+  };
+  const compact = text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  for (const [monthName, month] of Object.entries(monthMap)) {
+    const normalizedMonth = codalPilotCompactPdfText(monthName);
+    const dayMonthYear = new RegExp(`(\\d{1,2})${normalizedMonth}((?:13|14)\\d{2})`, 'g');
+    while ((match = dayMonthYear.exec(compact)) && found.length < 40) addDate(match[2], month, match[1]);
+    const yearMonthDay = new RegExp(`((?:13|14)\\d{2})${normalizedMonth}(\\d{1,2})`, 'g');
+    while ((match = yearMonthDay.exec(compact)) && found.length < 40) addDate(match[1], month, match[2]);
   }
   return found;
 }
 
+function codalPilotFlexiblePdfRegex(value) {
+  const compact = codalPilotCompactPdfText(value);
+  if (!compact) return null;
+  const escaped = Array.from(compact).map(ch => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*');
+  return new RegExp(escaped, 'i');
+}
+
 function codalPilotPdfEvidence(text, expectedNotice, fileName) {
   const raw = String(text || '');
-  const normalizedDigits = codalPilotNormalizeDigits(raw);
-  const searchText = normalizeFaText(normalizedDigits).replace(/\s+/g, ' ');
-  const compactIssuerSearch = codalPilotNormalizeIssuerName(normalizedDigits);
+  const normalizedText = codalPilotNormalizeDigits(codalPilotNormalizePdfText(raw));
+  const compactText = codalPilotCompactPdfText(raw);
   const expectedDates = codalPilotExtractPeriodDates(expectedNotice?.title || '');
-  const foundDates = codalPilotExtractPeriodDates(normalizedDigits);
+  const foundDates = codalPilotExtractPeriodDates(raw);
   const expectedPeriod = expectedDates[0] || '';
   const canonicalPeriod = value => String(value || '').replace(/\D/g, '');
   const periodFound = Boolean(expectedPeriod && foundDates.some(date => canonicalPeriod(date) === canonicalPeriod(expectedPeriod)));
 
   const unitPatterns = [
-    ['میلیارد ریال', /میلیارد\s*ریال/],
-    ['میلیون ریال', /میلیون\s*ریال/],
-    ['هزار ریال', /هزار\s*ریال/],
-    ['میلیون تومان', /میلیون\s*تومان/],
-    ['هزار تومان', /هزار\s*تومان/],
-    ['ریال', /ریال/],
-    ['تومان', /تومان/]
+    ['میلیارد ریال', 'میلیاردریال'],
+    ['میلیون ریال', 'میلیونریال'],
+    ['هزار ریال', 'هزارریال'],
+    ['میلیون تومان', 'میلیونتومان'],
+    ['هزار تومان', 'هزارتومان'],
+    ['ریال', 'ریال'],
+    ['تومان', 'تومان']
   ];
-  const unitClues = unitPatterns.filter(([, pattern]) => pattern.test(searchText)).map(([label]) => label);
+  const matchedUnits = unitPatterns.filter(([, compact]) => compactText.includes(compact)).map(([label]) => label);
+  const unitClues = matchedUnits.filter(label => label !== 'ریال' || !matchedUnits.some(value => value !== 'ریال' && value.endsWith('ریال')));
+  const unitCluesAreDocumentMentions = true;
+
+  // Distinguish mentions in the PDF from the audit status declared by the CODAL notice.
   const auditClues = [];
-  if (/حسابرسی\s*نشده/.test(searchText)) auditClues.push('حسابرسی نشده');
-  if (/حسابرسی\s*شده/.test(searchText) && !/حسابرسی\s*نشده/.test(searchText)) auditClues.push('حسابرسی شده');
+  if (compactText.includes('حسابرسینشده')) auditClues.push('حسابرسی نشده');
+  if (compactText.includes('حسابرسیشده') && !compactText.includes('حسابرسینشده')) auditClues.push('حسابرسی شده');
+  const noticeTitleCompact = codalPilotCompactPdfText(expectedNotice?.title || '');
+  const auditStatusFromNotice = noticeTitleCompact.includes('حسابرسینشده')
+    ? 'unaudited'
+    : (noticeTitleCompact.includes('حسابرسیشده') ? 'audited' : 'not_stated_in_notice_title');
+
   const consolidationClues = [];
-  if (/تلفیقی/.test(searchText)) consolidationClues.push('تلفیقی');
-  if (/شرکت\s*اصلی|صورت\s*مالی\s*جداگانه|مستقل/.test(searchText)) consolidationClues.push('شرکت اصلی/جداگانه/مستقل');
+  if (compactText.includes('تلفیقی')) consolidationClues.push('تلفیقی');
+  if (compactText.includes('صورتهایمالیجداگانه') || compactText.includes('صورتهایمالیمنفرد')) consolidationClues.push('صورت مالی جداگانه/منفرد');
+  const companyRoleMentions = compactText.includes('شرکتاصلی') ? ['شرکت اصلی'] : [];
 
   const labels = [
     'صورت وضعیت مالی', 'صورت سود و زیان', 'سود و زیان جامع', 'صورت جریان وجوه نقد',
@@ -6149,30 +6201,69 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName) {
   ];
   const financialLineItemEvidence = [];
   for (const label of labels) {
-    const normalizedLabel = normalizeFaText(label).replace(/\s+/g, ' ');
-    const index = searchText.indexOf(normalizedLabel);
-    if (index >= 0) {
-      financialLineItemEvidence.push({ label, snippet: raw.slice(Math.max(0, index - 110), Math.min(raw.length, index + 300)).replace(/\s+/g, ' ').trim().slice(0, 420) });
+    const pattern = codalPilotFlexiblePdfRegex(label);
+    const match = pattern ? pattern.exec(normalizedText) : null;
+    if (match) {
+      financialLineItemEvidence.push({
+        label,
+        snippet: normalizedText.slice(Math.max(0, match.index - 110), Math.min(normalizedText.length, match.index + 360)).replace(/\s+/g, ' ').trim().slice(0, 420)
+      });
     }
   }
-  const documentRole = /تفسیری|تفسيري/.test(normalizeFaText(fileName || ''))
+
+  const fileNameCompact = codalPilotCompactPdfText(fileName || '');
+  const documentRole = /گزارشتفسیری|تفسیریعملکرد/.test(fileNameCompact)
     ? 'interpretive_performance_report'
-    : (/صورت\s*های?\s*مالی|صورت\s*مالی/.test(normalizeFaText(fileName || '')) ? 'financial_statements_document' : 'unknown_pdf_role');
-  const issuerNameFound = compactIssuerSearch.includes('فولادمبارکهاصفهان');
-  const contentCluesConsistent = issuerNameFound && periodFound && unitClues.length > 0 && financialLineItemEvidence.length >= 2;
+    : (fileNameCompact.includes('صورتهایمالی')
+      ? 'financial_statements_document'
+      : 'unknown_pdf_role');
+
+  const exactIssuerNeedle = 'فولادمبارکهاصفهان';
+  const pdfIssuerExact = compactText.includes(exactIssuerNeedle);
+  // One known PDF text variant swaps «و» and «ا» in فولاد; keep it explicitly non-exact.
+  const pdfIssuerKnownVariant = !pdfIssuerExact && compactText.includes('فوالدمبارکهاصفهان');
+  const noticeIssuerExact = codalPilotNormalizeIssuerName(expectedNotice?.issuerName || '') === exactIssuerNeedle;
+  const issuerNameMatchType = pdfIssuerExact
+    ? 'exact_after_unicode_normalization'
+    : (pdfIssuerKnownVariant && noticeIssuerExact ? 'known_single_transposition_variant_with_exact_notice_link' : 'not_found_or_unconfirmed');
+  const issuerNameFound = pdfIssuerExact || (pdfIssuerKnownVariant && noticeIssuerExact);
+
+  const identityAndPeriodSupported = issuerNameFound && periodFound;
+  const unitSupported = unitClues.length > 0;
+  const enoughLineItems = financialLineItemEvidence.length >= (documentRole === 'financial_statements_document' ? 3 : 2);
+  const contentCluesConsistent = documentRole === 'financial_statements_document'
+    && identityAndPeriodSupported && unitSupported && enoughLineItems;
+  const supplementaryContentCluesConsistent = documentRole === 'interpretive_performance_report'
+    && identityAndPeriodSupported && unitSupported && enoughLineItems;
+
   return {
     documentRole,
     issuerNameFoundInPdf: issuerNameFound,
+    issuerNameExactMatchInPdf: pdfIssuerExact,
+    issuerNameMatchType,
+    expectedIssuerFromNotice: expectedNotice?.issuerName || null,
+    expectedIssuerExactInNotice: noticeIssuerExact,
     expectedPeriodFromNotice: expectedPeriod || null,
     periodDatesFoundInPdf: foundDates,
     expectedPeriodFoundInPdf: periodFound,
     unitClues,
+    unitCluesAreDocumentMentions,
     auditClues,
+    auditCluesAreMentionsOnly: true,
+    auditStatusFromNotice,
     consolidationClues,
+    companyRoleMentions,
     financialLineItemEvidenceCount: financialLineItemEvidence.length,
     financialLineItemEvidence,
     contentCluesConsistent: Boolean(contentCluesConsistent),
-    contentValidationStatus: contentCluesConsistent ? 'content_clues_consistent_manual_review_required' : 'insufficient_or_inconsistent_content_clues'
+    supplementaryContentCluesConsistent: Boolean(supplementaryContentCluesConsistent),
+    contentValidationStatus: contentCluesConsistent
+      ? 'primary_statement_content_clues_consistent_manual_review_required'
+      : (supplementaryContentCluesConsistent
+        ? 'supplementary_report_content_clues_consistent_not_a_primary_statement'
+        : 'insufficient_or_inconsistent_content_clues'),
+    manualReviewRequired: true,
+    verificationLimit: 'این مرحله فقط سرنخ‌های محتوا را می‌سنجد؛ وضعیت مستقل/تلفیقی، اصلاحیه، کامل بودن صورت‌ها و تطبیق عددی هنوز نیازمند بررسی جداگانه است.'
   };
 }
 
@@ -6267,7 +6358,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.33-codal-pdf-text-extraction',
+    version: 'v6.2.34-codal-pdf-normalization',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -6542,6 +6633,7 @@ async function runCodalPilot() {
     const pdfBinaryOk = (report.checks.attachments?.items || []).filter(row => row.extensionSuggestsPdf && row.binary?.looksLikePdf).length;
     const pdfParsedOk = (report.checks.attachments?.items || []).filter(row => row.pdfExtraction?.parseOk).length;
     const pdfContentCluesConsistent = (report.checks.attachments?.items || []).filter(row => row.pdfExtraction?.evidence?.contentCluesConsistent).length;
+    const pdfSupplementaryCluesConsistent = (report.checks.attachments?.items || []).filter(row => row.pdfExtraction?.evidence?.supplementaryContentCluesConsistent).length;
     report.summary = {
       specificNoticeCount: report.checks.specificPreparedData?.returnedCount ?? null,
       exactFooladIssuerNoticeCount: report.checks.specificPreparedData?.exactIssuerRecordCount ?? null,
@@ -6562,6 +6654,7 @@ async function runCodalPilot() {
       pdfAttachmentsDownloadedAndSignatureChecked: pdfBinaryOk,
       pdfTextExtractionSuccessful: pdfParsedOk,
       pdfsWithConsistentIssuerPeriodUnitAndFinancialLineClues: pdfContentCluesConsistent,
+      supplementaryReportsWithConsistentContentClues: pdfSupplementaryCluesConsistent,
       pdfTextExtractionMeansFinancialStatementVerified: false,
       binaryDownloadMeansContentVerified: false,
       fundamentalScoringEnabled: false,
@@ -6572,7 +6665,7 @@ async function runCodalPilot() {
     const exactCount = report.checks.specificPreparedData?.exactIssuerRecordCount ?? 0;
     const relatedCount = report.checks.specificPreparedData?.symbolLinkedOtherIssuerCount ?? 0;
     const financialNoticeCount = report.checks.specificPreparedData?.exactIssuerFinancialStatementNoticeCount ?? 0;
-    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ PDFهای دریافت و امضاشده: ${pdfBinaryOk}؛ PDFهای متن‌خوانی‌شده: ${pdfParsedOk}. هنوز هیچ داده بنیادی تأیید نشده است.`;
+    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ PDFهای دریافت و امضاشده: ${pdfBinaryOk}؛ PDFهای متن‌خوانی‌شده: ${pdfParsedOk}؛ صورت‌های مالی دارای سرنخ‌های محتوایی همساز: ${pdfContentCluesConsistent}؛ گزارش‌های تفسیری دارای سرنخ‌های تکمیلی: ${pdfSupplementaryCluesConsistent}. هنوز هیچ داده بنیادی تأیید نشده است.`;
     report.summaryText = summaryText;
     output.textContent = JSON.stringify(report, null, 2);
     status.textContent = summaryText;
