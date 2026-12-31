@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.35</title>
+  <title>Smart Trader AI v6.2.36</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.35 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.36 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6255,8 +6255,21 @@ function codalPilotExtractStatementNumericRows(text, expectedNotice, documentRol
         sourceOffset: selected.matchIndex,
         values: selected.amountTokens.slice(0, 2).map(item => item.value),
         rawValues: selected.amountTokens.slice(0, 2).map(item => item.raw),
+        // Keep the legacy arrays, and add explicit per-value provenance.
+        // A period label may be absent; never infer it from the array position alone.
+        valueEntries: selected.amountTokens.slice(0, 2).map((item, index) => ({
+          columnIndex: index,
+          columnRole: index === 0 ? 'current_period_candidate' : 'comparative_period_candidate',
+          value: item.value,
+          raw: item.raw,
+          period: index === 0 ? selected.currentPeriod : selected.comparativePeriod,
+          periodTagStatus: (index === 0 ? selected.currentPeriod : selected.comparativePeriod)
+            ? 'period_tag_found_near_row' : 'period_tag_missing_near_row'
+        })),
         currentPeriod: selected.currentPeriod,
         comparativePeriod: selected.comparativePeriod,
+        periodTagStatus: selected.currentPeriod && selected.comparativePeriod
+          ? 'both_period_tags_found' : 'one_or_more_period_tags_missing',
         unit: selected.unit,
         evidence: selected.snippet,
         extractionStatus: selected.currentPeriod && selected.unit ? 'row_values_with_local_period_and_unit_clues' : 'row_values_found_context_incomplete'
@@ -6275,18 +6288,85 @@ function codalPilotExtractStatementNumericRows(text, expectedNotice, documentRol
   for (const check of checks) {
     const target = byKey[check.target];
     const components = check.components.map(key => byKey[key]);
+    const sourceRows = [target, ...components].filter(Boolean).map(row => ({
+      key: row.key,
+      label: row.label,
+      sourceOffset: row.sourceOffset,
+      sourcePage: row.sourcePage ?? null,
+      currentPeriod: row.currentPeriod || null,
+      comparativePeriod: row.comparativePeriod || null,
+      values: Array.isArray(row.values) ? row.values.slice(0, 2) : []
+    }));
     if (!target || components.some(row => !row || row.values.length < 2) || target.values.length < 2) {
-      arithmeticChecks.push({ key: check.key, label: check.label, status: 'not_checked_missing_rows' });
+      arithmeticChecks.push({
+        key: check.key,
+        label: check.label,
+        status: 'not_checked_missing_rows',
+        sourceRows
+      });
       continue;
     }
+
     const periods = [];
     for (let periodIndex = 0; periodIndex < 2; periodIndex++) {
+      const periodField = periodIndex === 0 ? 'currentPeriod' : 'comparativePeriod';
+      const periodRole = periodIndex === 0 ? 'current' : 'comparative';
+      const periodTags = [target, ...components].map(row => row[periodField] || null);
+      const targetPeriod = periodTags[0];
+      const canonicalTags = periodTags.map(value => value ? canonicalDate(value) : null);
+      const allTagsPresent = canonicalTags.every(Boolean);
+      const tagsAligned = allTagsPresent && canonicalTags.every(value => value === canonicalTags[0]);
+
+      // Crucial safety guard: values in the same array position are not assumed
+      // to describe the same accounting period unless every row has the same
+      // explicit, non-empty period tag next to that row.
+      if (!tagsAligned) {
+        periods.push({
+          period: targetPeriod,
+          periodRole,
+          periodIndex,
+          status: 'not_assessable_period_alignment',
+          reason: allTagsPresent
+            ? 'برچسب دوره ردیف‌های درگیر یکسان نیست؛ تطبیق حسابی انجام نشد.'
+            : 'برچسب دوره برای یک یا چند ردیف وجود ندارد؛ تطبیق حسابی انجام نشد.',
+          rowPeriodTags: sourceRows.map(row => ({ key: row.key, period: row[periodField] || null }))
+        });
+        continue;
+      }
+
       const actual = target.values[periodIndex];
       const calculated = components.reduce((sum, row) => sum + row.values[periodIndex], 0);
       const difference = actual - calculated;
-      periods.push({ period: periodIndex === 0 ? target.currentPeriod : target.comparativePeriod, actual, calculated, difference, withinRoundingTolerance: Math.abs(difference) <= 2 });
+      periods.push({
+        period: targetPeriod,
+        periodRole,
+        periodIndex,
+        status: 'assessed',
+        actual,
+        calculated,
+        difference,
+        withinRoundingTolerance: Math.abs(difference) <= 2
+      });
     }
-    arithmeticChecks.push({ key: check.key, label: check.label, status: periods.every(item => item.withinRoundingTolerance) ? 'passed_within_2_source_units' : 'mismatch_manual_review', periods });
+
+    const assessedPeriods = periods.filter(item => item.status === 'assessed');
+    const unassessedPeriods = periods.filter(item => item.status !== 'assessed');
+    const hasMismatch = assessedPeriods.some(item => !item.withinRoundingTolerance);
+    let status;
+    if (hasMismatch) status = 'mismatch_manual_review';
+    else if (assessedPeriods.length === 2 && unassessedPeriods.length === 0) status = 'passed_within_2_source_units';
+    else if (assessedPeriods.length > 0) status = 'partial_period_alignment_review';
+    else status = 'not_assessable_period_alignment';
+
+    arithmeticChecks.push({
+      key: check.key,
+      label: check.label,
+      status,
+      assessedPeriodCount: assessedPeriods.length,
+      unassessedPeriodCount: unassessedPeriods.length,
+      periods,
+      sourceRows
+    });
   }
 
   const units = [...new Set(rows.map(row => row.unit).filter(Boolean))];
@@ -6305,10 +6385,12 @@ function codalPilotExtractStatementNumericRows(text, expectedNotice, documentRol
     arithmeticChecks,
     arithmeticChecksPassed: arithmeticChecks.filter(item => item.status === 'passed_within_2_source_units').length,
     arithmeticChecksFailed: arithmeticChecks.filter(item => item.status === 'mismatch_manual_review').length,
-    arithmeticChecksNotRun: arithmeticChecks.filter(item => item.status === 'not_checked_missing_rows').length,
-    arithmeticPeriodChecksTotal: arithmeticPeriodResults.length,
-    arithmeticPeriodChecksPassed: arithmeticPeriodResults.filter(item => item.withinRoundingTolerance).length,
-    arithmeticPeriodChecksFailed: arithmeticPeriodResults.filter(item => !item.withinRoundingTolerance).length,
+    arithmeticChecksPartial: arithmeticChecks.filter(item => item.status === 'partial_period_alignment_review').length,
+    arithmeticChecksNotRun: arithmeticChecks.filter(item => item.status === 'not_checked_missing_rows' || item.status === 'not_assessable_period_alignment').length,
+    arithmeticPeriodChecksTotal: arithmeticPeriodResults.filter(item => item.status === 'assessed').length,
+    arithmeticPeriodChecksPassed: arithmeticPeriodResults.filter(item => item.status === 'assessed' && item.withinRoundingTolerance).length,
+    arithmeticPeriodChecksFailed: arithmeticPeriodResults.filter(item => item.status === 'assessed' && !item.withinRoundingTolerance).length,
+    arithmeticPeriodChecksNotAssessed: arithmeticPeriodResults.filter(item => item.status !== 'assessed').length,
     diagnosticOnly: true,
     scoringEligible: false,
     limitation: 'استخراج دو مقدار از متن PDF و تطبیق حسابی اولیه است؛ تا تطبیق جدول اصلی، ستون‌های دوره، واحد یکنواخت، مستقل/تلفیقی، اصلاحیه و داده ساختاریافته، این ارقام تأییدشده یا قابل ورود به امتیاز بنیادی نیستند.'
@@ -6461,6 +6543,22 @@ async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
         const sourcePage = pageTextRanges.find(range => row.sourceOffset >= range.start && row.sourceOffset <= range.end);
         row.sourcePage = sourcePage?.page ?? null;
       }
+      const rowsByKey = Object.fromEntries(evidence.numericalExtraction.rows.map(row => [row.key, row]));
+      for (const row of evidence.numericalExtraction.rows) {
+        if (Array.isArray(row.valueEntries)) {
+          row.valueEntries = row.valueEntries.map(entry => ({ ...entry, sourcePage: row.sourcePage ?? null }));
+        }
+      }
+      for (const check of evidence.numericalExtraction.arithmeticChecks || []) {
+        for (const source of check.sourceRows || []) {
+          source.sourcePage = rowsByKey[source.key]?.sourcePage ?? null;
+        }
+        for (const period of check.periods || []) {
+          period.sourcePages = [...new Set((check.sourceRows || [])
+            .map(source => rowsByKey[source.key]?.sourcePage)
+            .filter(page => Number.isInteger(page)))];
+        }
+      }
     }
     const metadata = await pdf.getMetadata().catch(() => null);
     return {
@@ -6532,7 +6630,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.35-codal-primary-numeric-rows',
+    version: 'v6.2.36-codal-period-alignment-guard',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -6812,7 +6910,11 @@ async function runCodalPilot() {
     const numericRowsExtracted = primaryNumericExtractions.reduce((sum, row) => sum + (row.numericRowsFound || 0), 0);
     const arithmeticChecksPassed = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticChecksPassed || 0), 0);
     const arithmeticChecksFailed = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticChecksFailed || 0), 0);
+    const arithmeticChecksPartial = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticChecksPartial || 0), 0);
+    const arithmeticChecksNotRun = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticChecksNotRun || 0), 0);
     const arithmeticPeriodChecksPassed = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticPeriodChecksPassed || 0), 0);
+    const arithmeticPeriodChecksFailed = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticPeriodChecksFailed || 0), 0);
+    const arithmeticPeriodChecksNotAssessed = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticPeriodChecksNotAssessed || 0), 0);
     const arithmeticPeriodChecksTotal = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticPeriodChecksTotal || 0), 0);
     report.summary = {
       specificNoticeCount: report.checks.specificPreparedData?.returnedCount ?? null,
@@ -6838,7 +6940,11 @@ async function runCodalPilot() {
       primaryStatementNumericRowsExtracted: numericRowsExtracted,
       primaryStatementArithmeticChecksPassed: arithmeticChecksPassed,
       primaryStatementArithmeticChecksFailed: arithmeticChecksFailed,
+      primaryStatementArithmeticChecksPartial: arithmeticChecksPartial,
+      primaryStatementArithmeticChecksNotRun: arithmeticChecksNotRun,
       primaryStatementArithmeticPeriodChecksPassed: arithmeticPeriodChecksPassed,
+      primaryStatementArithmeticPeriodChecksFailed: arithmeticPeriodChecksFailed,
+      primaryStatementArithmeticPeriodChecksNotAssessed: arithmeticPeriodChecksNotAssessed,
       primaryStatementArithmeticPeriodChecksTotal: arithmeticPeriodChecksTotal,
       primaryStatementNumericExtractionDiagnosticOnly: true,
       pdfTextExtractionMeansFinancialStatementVerified: false,
@@ -6851,7 +6957,7 @@ async function runCodalPilot() {
     const exactCount = report.checks.specificPreparedData?.exactIssuerRecordCount ?? 0;
     const relatedCount = report.checks.specificPreparedData?.symbolLinkedOtherIssuerCount ?? 0;
     const financialNoticeCount = report.checks.specificPreparedData?.exactIssuerFinancialStatementNoticeCount ?? 0;
-    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ PDFهای دریافت و امضاشده: ${pdfBinaryOk}؛ PDFهای متن‌خوانی‌شده: ${pdfParsedOk}؛ صورت‌های مالی دارای سرنخ‌های محتوایی همساز: ${pdfContentCluesConsistent}؛ گزارش‌های تفسیری دارای سرنخ‌های تکمیلی: ${pdfSupplementaryCluesConsistent}؛ ردیف‌های عددی صورت مالی: ${numericRowsExtracted}؛ تطبیق‌های حسابی بین‌دوره‌ای موفق: ${arithmeticPeriodChecksPassed}/${arithmeticPeriodChecksTotal}. هنوز هیچ داده بنیادی تأیید نشده است.`;
+    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ PDFهای دریافت و امضاشده: ${pdfBinaryOk}؛ PDFهای متن‌خوانی‌شده: ${pdfParsedOk}؛ صورت‌های مالی دارای سرنخ‌های محتوایی همساز: ${pdfContentCluesConsistent}؛ گزارش‌های تفسیری دارای سرنخ‌های تکمیلی: ${pdfSupplementaryCluesConsistent}؛ ردیف‌های عددی صورت مالی: ${numericRowsExtracted}؛ کنترل‌های حسابی کامل: ${arithmeticChecksPassed}؛ کنترل‌های ناقص/فاقد ردیف کافی: ${arithmeticChecksPartial + arithmeticChecksNotRun}؛ کنترل‌های دارای مغایرت واقعی: ${arithmeticChecksFailed}؛ دوره‌های قابل ارزیابیِ موفق: ${arithmeticPeriodChecksPassed}/${arithmeticPeriodChecksTotal}؛ دوره‌های فاقد برچسب هم‌تراز و ارزیابی‌نشده: ${arithmeticPeriodChecksNotAssessed}؛ دوره‌های دارای مغایرت واقعی: ${arithmeticPeriodChecksFailed}. هنوز هیچ داده بنیادی تأیید نشده است.`;
     report.summaryText = summaryText;
     output.textContent = JSON.stringify(report, null, 2);
     status.textContent = summaryText;
