@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.31</title>
+  <title>Smart Trader AI v6.2.32</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.31 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.32 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -5988,9 +5988,15 @@ function codalPilotStatementMeta(entry) {
 }
 
 function codalPilotClassifyStatementTitle(title) {
-  const t = normalizeFaText(String(title || ''));
-  if (/گزارش فعالیت ماهانه|فعالیت ماهانه/.test(t)) return 'monthly_activity_not_financial_statement';
-  if (/صورتهای مالی|صورت های مالی|صورت مالی/.test(t)) return 'financial_statement_candidate';
+  // A notice explaining previously published financial statements is NOT the statement itself.
+  // Normalize Arabic/Persian spelling and spacing before applying title rules.
+  const t = normalizeFaText(String(title || ''))
+    .replace(/[ۀة]/g, 'ه')
+    .replace(/[\s\u200c\u200f\u200e،,:؛()\[\]{}._-]+/g, '');
+  if (/گزارشفعالیتماهانه|فعالیتماهانه/.test(t)) return 'monthly_activity_not_financial_statement';
+  if (/توضیحاتدرخصوص.*صورتهایمالی|صورتهایمالیمنتشرشده/.test(t)) return 'financial_statement_explanation_not_statement';
+  // Only classify a report as a statement candidate when the title carries a reporting-period clue.
+  if (/صورتهایمالی/.test(t) && /میاندوره|سالمالی|حسابرسی|تلفیقی/.test(t)) return 'financial_statement_candidate';
   return 'unknown_report_type';
 }
 
@@ -6087,7 +6093,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.31-codal-financial-notice-discovery',
+    version: 'v6.2.32-codal-direct-financial-attachments',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -6110,7 +6116,13 @@ async function runCodalPilot() {
       const latestMonthlyInWindow = monthly.slice().sort((a, b) => codalPilotDateSortKey(b).localeCompare(codalPilotDateSortKey(a)))[0] || null;
       monthlyAttachmentCandidate = ownMonthly[0] || null;
       const exactIssuerFinancialNotices = exactIssuerRows.filter(row => codalPilotClassifyStatementTitle(row.title) === 'financial_statement_candidate')
-        .sort((a, b) => codalPilotDateSortKey(b).localeCompare(codalPilotDateSortKey(a)));
+        .sort((a, b) => {
+          const dateOrder = codalPilotDateSortKey(b).localeCompare(codalPilotDateSortKey(a));
+          if (dateOrder) return dateOrder;
+          // For same-day notices, prefer a primary interim/annual statement title over generic wording.
+          const priority = row => /اطلاعات\s*و\s*صورت|صورت.?های?\s*مالی.*(میاندوره|سال مالی)/.test(normalizeFaText(row.title)) ? 0 : 1;
+          return priority(a) - priority(b);
+        });
       statementLinkNoticeCandidate = exactIssuerFinancialNotices[0] || null;
       statementAttachmentCandidate = statementLinkNoticeCandidate;
       report.checks.specificPreparedData = {
@@ -6242,26 +6254,40 @@ async function runCodalPilot() {
         const attachmentPayload = await api(`/Codal/GetFileAttachmentByTracingNo/${encodeURIComponent(tracingNo)}`, 18000);
         const attachments = responseArray(attachmentPayload, ['fileAttachment', 'attachments']);
         const attachmentChecks = [];
-        for (const item of attachments.slice(0, 3)) {
+        const attachmentProcessingLimit = 12;
+        for (const item of attachments.slice(0, attachmentProcessingLimit)) {
+          const fileExtension = String(item.fileExtension || '').replace(/^\./, '').toLowerCase();
+          const fileName = String(item.fileName || '');
+          const extensionSuggestsPdf = fileExtension === 'pdf' || /\.pdf(?:$|[?#])/i.test(fileName);
           const meta = {
             id: item.id,
             fileName: item.fileName,
             fileExtension: item.fileExtension,
             tracingNo: item.tracingNo,
+            tracingNoMatchesSelectedNotice: item.tracingNo == null || String(item.tracingNo) === String(tracingNo),
             rowOrder: item.rowOrder,
             mime: item.mime || '',
+            extensionSuggestsPdf,
             fileDataType: item.fileData === null ? 'null' : typeof item.fileData,
             fileDataLength: typeof item.fileData === 'string' ? item.fileData.length : (item.fileData && item.fileData.byteLength) || null
           };
           try {
             const binary = await codalPilotFetchBinary(`/Codal/GetAttachmentContentFileByTracingNoAndRowOrder/${encodeURIComponent(tracingNo)}/${encodeURIComponent(item.rowOrder)}`);
-            attachmentChecks.push({ ...meta, binary });
+            attachmentChecks.push({ ...meta, binary, pdfSignatureMatchesExtension: extensionSuggestsPdf ? Boolean(binary.looksLikePdf) : null });
           } catch (error) {
-            attachmentChecks.push({ ...meta, binary: { ok: false, error: error.message } });
+            attachmentChecks.push({ ...meta, binary: { ok: false, error: error.message }, pdfSignatureMatchesExtension: false });
           }
           await sleep(250);
         }
-        report.checks.attachments = { transportOk: true, returnedCount: attachments.length, items: attachmentChecks };
+        report.checks.attachments = {
+          transportOk: true,
+          returnedCount: attachments.length,
+          processedCount: attachmentChecks.length,
+          processingLimit: attachmentProcessingLimit,
+          items: attachmentChecks,
+          pdfAttachmentCount: attachmentChecks.filter(row => row.extensionSuggestsPdf).length,
+          pdfSignatureValidCount: attachmentChecks.filter(row => row.extensionSuggestsPdf && row.binary?.looksLikePdf).length
+        };
       } catch (error) {
         report.checks.attachments = { transportOk: false, error: error.message };
       }
@@ -6327,6 +6353,7 @@ async function runCodalPilot() {
     const statementEntries = report.checks.statementContent.reduce((sum, row) => sum + (row.returnedEntries || 0), 0);
     const statementExactTitleMatches = report.checks.statementContent.reduce((sum, row) => sum + (row.exactFooladIssuerTitleMatches || 0), 0);
     const binaryOk = (report.checks.attachments?.items || []).filter(row => row.binary?.ok).length;
+    const pdfBinaryOk = (report.checks.attachments?.items || []).filter(row => row.extensionSuggestsPdf && row.binary?.looksLikePdf).length;
     report.summary = {
       specificNoticeCount: report.checks.specificPreparedData?.returnedCount ?? null,
       exactFooladIssuerNoticeCount: report.checks.specificPreparedData?.exactIssuerRecordCount ?? null,
@@ -6344,6 +6371,7 @@ async function runCodalPilot() {
       verifiedStatementCount: 0,
       validationPolicy: 'هیچ نامزد یا فایل پیوست بدون تکمیل تمام کنترل‌ها وارد تحلیل بنیادی نمی‌شود.',
       binaryAttachmentsDownloaded: binaryOk,
+      pdfAttachmentsDownloadedAndSignatureChecked: pdfBinaryOk,
       binaryDownloadMeansContentVerified: false,
       fundamentalScoringEnabled: false,
       decision: 'هیچ داده این پایلوت وارد تحلیل بنیادی یا رتبه‌بندی نمی‌شود؛ حتی نامزدهای پیوندخورده نیازمند تأیید دوره، واحد، نوع و نسخه گزارش‌اند.'
