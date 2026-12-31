@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.29</title>
+  <title>Smart Trader AI v6.2.30</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.29 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.30 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -5977,6 +5977,37 @@ function codalPilotIssuerIdentityStatus(row) {
   return { status: 'name_exact_only', reason: 'نام ناشر دقیقاً تطبیق دارد؛ برای تأیید نهایی باید شناسه ناشر و پیوند اطلاعیه/صورت مالی نیز تطبیق داده شود.' };
 }
 
+function codalPilotStatementMeta(entry) {
+  const issuerName = codalPilotFirst(entry, ['issuerName','IssuerName','companyName','CompanyName','publisherName','PublisherName','name','Name']);
+  const tracingNo = codalPilotFirst(entry, ['tracingNo','TracingNo','tracingNO','letterTracingNo','LetterTracingNo']);
+  const mainTableRowID = codalPilotFirst(entry, ['mainTableRowID','MainTableRowID','rowID','RowID']);
+  const title = codalPilotFirst(entry, ['title','Title','letterTitle','LetterTitle','reportTitle']);
+  const publishDate = codalPilotFirst(entry, ['publishDateTime_DEven','publishDateTime_Gregorian','publishDateTime','PublishDateTime']);
+  const subtype = codalPilotFirst(entry, ['reportSubType','ReportSubType','reportType','ReportType']);
+  return { issuerName: issuerName == null ? '' : String(issuerName), tracingNo: tracingNo == null ? '' : String(tracingNo), mainTableRowID: mainTableRowID == null ? '' : String(mainTableRowID), title: title == null ? '' : String(title), publishDate: publishDate == null ? '' : String(publishDate), reportSubtype: subtype == null ? '' : String(subtype), issuerIdentity: issuerName ? codalPilotIssuerIdentityStatus({issuerName:String(issuerName)}) : {status:'unknown',reason:'فیلد شناسه/نام ناشر در محتوای برگشتی پیدا نشد.'} };
+}
+
+function codalPilotClassifyStatementTitle(title) {
+  const t = normalizeFaText(String(title || ''));
+  if (/گزارش فعالیت ماهانه|فعالیت ماهانه/.test(t)) return 'monthly_activity_not_financial_statement';
+  if (/صورتهای مالی|صورت های مالی|صورت مالی/.test(t)) return 'financial_statement_candidate';
+  return 'unknown_report_type';
+}
+
+function codalPilotExtractXmlFacts(xmlText) {
+  const source = String(xmlText || '');
+  if (!source) return { available:false, reason:'محتوای XML موجود نیست.' };
+  const doc = new DOMParser().parseFromString(source, 'application/xml');
+  if (doc.querySelector('parsererror')) return { available:false, reason:'XML قابل‌تجزیه نیست.' };
+  const tags = ['PeriodEndToDate','YearEndToDate','Period','IsAudited','IsConsolidated','Consolidated','Unit','Currency','CompanyName','IssuerName','TracingNo','MainTableRowID'];
+  const facts = {};
+  for (const name of tags) {
+    const node = doc.getElementsByTagName(name)[0];
+    if (node && String(node.textContent || '').trim()) facts[name] = String(node.textContent).trim().slice(0,160);
+  }
+  return { available:true, facts, tableCount:doc.getElementsByTagName('table').length };
+}
+
 function codalPilotDateSortKey(row) {
   const d = String(row.publishDateDEven || '').replace(/\D/g, '');
   if (/^\d{8}$/.test(d)) return d;
@@ -6052,11 +6083,11 @@ async function runCodalPilot() {
   const output = $('codalPilotOutput');
   if (!runButton || !status || !output) return;
   runButton.disabled = true;
-  status.textContent = 'در حال مقایسه فهرست اختصاصی و عمومی اطلاعیه‌ها و آزمایش دریافت محتوای واقعی...';
+  status.textContent = 'در حال کنترل پیوند اطلاعیه با محتوای صورت مالی و استخراج سرنخ‌های هویت/دوره...';
   output.textContent = 'شروع آزمایش...';
   const report = {
-    pilot: 'Smart Trader AI — Codal validation pilot',
-    version: 'v6.2.29-strict-issuer-validation-pilot',
+    pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
+    version: 'v6.2.30-codal-statement-linkage-validation',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -6064,6 +6095,7 @@ async function runCodalPilot() {
     checks: {}
   };
   let attachmentCandidate = null;
+  let statementLinkNoticeCandidate = null;
   try {
     // A) Read a larger symbol-specific notice window and retain the publisher identity fields.
     let specificRows = [];
@@ -6076,6 +6108,8 @@ async function runCodalPilot() {
       const ownMonthly = monthly.filter(codalPilotIsFooladIssuer).sort((a, b) => codalPilotDateSortKey(b).localeCompare(codalPilotDateSortKey(a)));
       const latestMonthlyInWindow = monthly.slice().sort((a, b) => codalPilotDateSortKey(b).localeCompare(codalPilotDateSortKey(a)))[0] || null;
       attachmentCandidate = ownMonthly[0] || null;
+      statementLinkNoticeCandidate = exactIssuerRows.filter(row => /صورتهای مالی|صورت های مالی|صورت مالی/.test(normalizeFaText(row.title)))
+        .sort((a, b) => codalPilotDateSortKey(b).localeCompare(codalPilotDateSortKey(a)))[0] || null;
       report.checks.specificPreparedData = {
         transportOk: true,
         requestedTop: 500,
@@ -6145,28 +6179,33 @@ async function runCodalPilot() {
       try {
         const payload = await api(requestPath, 18000);
         const entries = responseArray(payload, ['statemetnContent', 'statementContent']);
-        const exactTitleMatches = entries.filter(entry => codalPilotTitleNamesFooladIssuer(entry.title));
+        const statementChecks = entries.map(entry => {
+          const meta = codalPilotStatementMeta(entry);
+          const xmlFacts = codalPilotExtractXmlFacts(entry.content);
+          const contentTracing = String(meta.tracingNo || xmlFacts.facts?.TracingNo || '');
+          const contentRowId = String(meta.mainTableRowID || xmlFacts.facts?.MainTableRowID || '');
+          const linkByTracing = Boolean(statementLinkNoticeCandidate?.tracingNo && contentTracing && contentTracing === String(statementLinkNoticeCandidate.tracingNo));
+          const linkByRowId = Boolean(statementLinkNoticeCandidate?.mainTableRowID && contentRowId && contentRowId === String(statementLinkNoticeCandidate.mainTableRowID));
+          const issuerExact = meta.issuerIdentity.status === 'name_exact_only';
+          const type = codalPilotClassifyStatementTitle(meta.title);
+          return { ...meta, reportTypeClass:type, xmlFacts, linkToSelectedNotice:{tracingNoMatch:linkByTracing,mainTableRowIDMatch:linkByRowId},
+            candidateForFurtherValidation: item.role === 'exploratory_financial_selector' && issuerExact && type === 'financial_statement_candidate' && (linkByTracing || linkByRowId),
+            finalVerified:false,
+            validationLimit:'نام/عنوان یا پیوند شناسه به‌تنهایی برای تأیید محتوای مالی، دوره، واحد، حسابرسی و اصلاحیه کافی نیست.' };
+        });
+        const linkedCandidates = statementChecks.filter(x => x.candidateForFurtherValidation);
         report.checks.statementContent.push({
-          selector,
-          role: item.role,
-          requestPath,
-          transportOk: true,
-          returnedEntries: entries.length,
-          exactFooladIssuerTitleMatches: exactTitleMatches.length,
-          exactIssuerLatestPublishDate: exactTitleMatches.map(entry => String(entry.publishDateTime_DEven || '')).sort().slice(-1)[0] || null,
-          semanticVerification: exactTitleMatches.length ? 'issuer_title_match_needs_notice_crosscheck' : 'no_exact_issuer_title_match',
-          samples: entries.slice(0, 5).map(entry => ({
-            title: String(entry.title || ''),
-            exactFooladIssuerTitleMatch: codalPilotTitleNamesFooladIssuer(entry.title),
-            publishDateTime: entry.publishDateTime_Gregorian || '',
-            publishDateDEven: entry.publishDateTime_DEven || '',
-            reportSubType: entry.reportSubType,
-            pageID: entry.pageID,
-            xml: codalPilotXmlSummary(entry.content)
-          })),
-          note: item.role === 'known_route_control_board_members'
-            ? 'این مسیر صرفاً کنترل فنی مسیر/InsCode است و صورت مالی محسوب نمی‌شود.'
-            : '۶/۶ و ۶/۸ در این پایلوت مسیرهای اکتشافی‌اند؛ حتی تطبیق عنوان ناشر، بدون تطبیق با اطلاعیه و دوره مرجع، تأیید نهایی نیست.'
+          selector, role:item.role, requestPath, transportOk:true, returnedEntries:entries.length,
+          recordsWithExplicitIssuerName:statementChecks.filter(x=>x.issuerName).length,
+          exactIssuerNameMatches:statementChecks.filter(x=>x.issuerIdentity.status==='name_exact_only').length,
+          linkedByTracingNo:statementChecks.filter(x=>x.linkToSelectedNotice.tracingNoMatch).length,
+          linkedByMainTableRowID:statementChecks.filter(x=>x.linkToSelectedNotice.mainTableRowIDMatch).length,
+          financialStatementCandidates:statementChecks.filter(x=>x.reportTypeClass==='financial_statement_candidate').length,
+          candidateForFurtherValidation:linkedCandidates.length,
+          verifiedFinancialStatements:0,
+          linkReferenceNotice:statementLinkNoticeCandidate ? {title:statementLinkNoticeCandidate.title,publishDateDEven:statementLinkNoticeCandidate.publishDateDEven,tracingNo:statementLinkNoticeCandidate.tracingNo,mainTableRowID:statementLinkNoticeCandidate.mainTableRowID} : null,
+          samples:statementChecks.slice(0,12),
+          note:item.role==='known_route_control_board_members'?'این مسیر کنترل فنی است و صورت مالی محسوب نمی‌شود.':'این مسیر اکتشافی است؛ هر نامزد نیز تا تأیید دوره، واحد، مستقل/تلفیقی، حسابرسی و اصلاحیه غیرقابل استفاده در تحلیل بنیادی است.'
         });
       } catch (error) {
         report.checks.statementContent.push({ selector, role: item.role, requestPath, transportOk: false, error: error.message });
@@ -6289,11 +6328,14 @@ async function runCodalPilot() {
       statementRecordsReturned: statementEntries,
       exactFooladIssuerTitleMatchesInStatements: statementExactTitleMatches,
       statementIssuerAndPeriodVerified: 0,
-      statementIssuerAndPeriodVerificationMethod: 'در این نسخه هنوز تطبیق شناسه ناشر، پیوند TracingNo/MainTableRowID، نوع گزارش و دوره مالی پیاده‌سازی نشده؛ صفر، شمارش نتیجه اعتبارسنجی موفق نیست.',
+      statementIssuerAndPeriodVerificationMethod: 'پیوند فقط در برابر اطلاعیه‌ای از همان ناشر که عنوان آن صورت مالی است بررسی می‌شود؛ گزارش فعالیت ماهانه مبنای پیوند صورت مالی نیست. دوره، واحد، مستقل/تلفیقی، حسابرسی و اصلاحیه هنوز اعتبارسنجی نهایی نشده‌اند.',
+      linkedStatementCandidates: report.checks.statementContent.reduce((n,row)=>n+(row.candidateForFurtherValidation||0),0),
+      verifiedStatementCount: 0,
+      validationPolicy: 'هیچ نامزد یا فایل پیوست بدون تکمیل تمام کنترل‌ها وارد تحلیل بنیادی نمی‌شود.',
       binaryAttachmentsDownloaded: binaryOk,
       binaryDownloadMeansContentVerified: false,
       fundamentalScoringEnabled: false,
-      decision: 'هیچ داده این پایلوت وارد تحلیل بنیادی یا رتبه‌بندی نمی‌شود.'
+      decision: 'هیچ داده این پایلوت وارد تحلیل بنیادی یا رتبه‌بندی نمی‌شود؛ حتی نامزدهای پیوندخورده نیازمند تأیید دوره، واحد، نوع و نسخه گزارش‌اند.'
     };
     const specificDate = report.checks.specificPreparedData?.latestMonthlyForFooladIssuer;
     const globalDate = report.checks.globalPreparedData?.latestMonthlyForFooladIssuer;
