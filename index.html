@@ -6590,6 +6590,7 @@ function codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, document
     return Boolean(pattern && pattern.test(text));
   });
 
+  const cashFlowPageDiagnostics = [];
   const sections = expectedTypes.map(definition => {
     const pageEvidence = [];
     for (const page of pages) {
@@ -6626,6 +6627,40 @@ function codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, document
         ].filter(Boolean).length;
         cashFlowSignals.strongSignature = cashFlowSignals.activityCategoryCount >= 2
           && cashFlowSignals.cashMovementAnchorCount >= 2;
+
+        // Capture page-level diagnostics even when the signature fails. This
+        // distinguishes an unreadable/fragmented table from a genuine absence
+        // of cash-flow language without relaxing the statement-detection gate.
+        const diagnosticKeywords = [
+          ['جریان', 'جریان'], ['نقد', 'نقد'], ['وجه', 'وجه'],
+          ['عملیاتی', 'عملیاتی'], ['سرمایه گذاری', 'سرمایهگذاری'],
+          ['تامین مالی', 'تامینمالی'], ['ابتدای', 'ابتدای'],
+          ['پایان', 'پایان'], ['افزایش', 'افزایش'], ['کاهش', 'کاهش'],
+          ['دریافت', 'دریافت'], ['پرداخت', 'پرداخت']
+        ];
+        const keywordHits = diagnosticKeywords
+          .filter(([, compactTerm]) => page.compact.includes(compactTerm))
+          .map(([label]) => label);
+        const compactContextSamples = keywordHits.slice(0, 6).map(label => {
+          const compactTerm = diagnosticKeywords.find(item => item[0] === label)?.[1] || '';
+          const position = compactTerm ? page.compact.indexOf(compactTerm) : -1;
+          return {
+            term: label,
+            context: position >= 0
+              ? page.compact.slice(Math.max(0, position - 70), Math.min(page.compact.length, position + 190))
+              : ''
+          };
+        });
+        cashFlowPageDiagnostics.push({
+          page: page.page,
+          textLength: page.text.length,
+          compactLength: page.compact.length,
+          headingMatched,
+          ...cashFlowSignals,
+          currentPeriodFoundOnPage,
+          keywordHits,
+          compactContextSamples
+        });
       }
 
       // For ordinary statements retain the strict title + line-item gate.
@@ -6698,8 +6733,25 @@ function codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, document
       detectedPages: strongPages.map(item => item.page),
       matchedLineItems: allLineItems,
       cashFlowPageSignals: definition.key === 'cash_flows'
-        ? pageEvidence.map(item => ({ page: item.page, headingMatched: item.headingMatched, ...item.cashFlowSignals, currentPeriodFoundOnPage: item.currentPeriodFoundOnPage }))
+        ? cashFlowPageDiagnostics.filter(item => item.keywordHits.length > 0 || (item.page >= 4 && item.page <= 9))
         : [],
+      cashFlowPageTextLengths: definition.key === 'cash_flows'
+        ? pages.map(item => ({ page: item.page, textLength: item.text.length, compactLength: item.compact.length }))
+        : [],
+      cashFlowDiagnosticPreviewPages: definition.key === 'cash_flows'
+        ? cashFlowPageDiagnostics
+            .filter(item => item.keywordHits.length > 0 || (item.page >= 4 && item.page <= 9))
+            .slice(0, 24)
+            .map(item => ({
+              page: item.page,
+              textLength: item.textLength,
+              keywordHits: item.keywordHits,
+              preview: pages.find(page => page.page === item.page)?.text.slice(0, 900) || ''
+            }))
+        : [],
+      cashFlowDiagnosticPreviewTotal: definition.key === 'cash_flows'
+        ? cashFlowPageDiagnostics.filter(item => item.keywordHits.length > 0 || (item.page >= 4 && item.page <= 9)).length
+        : 0,
       periodRule: definition.periodRule,
       periodRuleLabel: definition.periodRuleLabel,
       currentPeriodFromNotice: currentPeriod,
@@ -6871,7 +6923,7 @@ async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
       textParts.push(pageText);
       runningTextOffset += normalizedPageText.length + 1;
       extractedPageCount++;
-      if (pageNumber <= 3) pagePreviews.push({ page: pageNumber, textLength: pageText.length, preview: pageText.slice(0, 1200) });
+      if (pageNumber <= 8) pagePreviews.push({ page: pageNumber, textLength: pageText.length, preview: pageText.slice(0, 1200) });
       if (page.cleanup) page.cleanup();
     }
     const allText = textParts.join('\n');
@@ -6979,7 +7031,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.39-codal-cashflow-page-signature',
+    version: 'v6.2.40-codal-cashflow-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
