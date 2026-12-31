@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.45</title>
+  <title>Smart Trader AI v6.2.46</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.45 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.46 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6468,6 +6468,10 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
   const pageMap = new Map((pageTexts || []).map((value, index) => [index + 1, codalPilotNormalizeDigits(codalPilotNormalizePdfText(value || ''))]));
   const layoutMap = new Map((layoutPages || []).map(item => [item.page, item.lines || []]));
   const results = [];
+  const diagnosticPageNumbers = [...new Set(Object.keys(configs).flatMap(type => {
+    const section = sections.find(item => item.key === type);
+    return section?.detectedPages || [];
+  }))].filter(Number.isInteger).sort((a, b) => a - b);
   const expected = codalPilotExtractPeriodDates(expectedNotice?.title || '')[0] || null;
   const expectedKey = String(expected || '').replace(/\D/g, '');
   for (const type of Object.keys(configs)) {
@@ -6522,12 +6526,49 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
       status: candidates.length ? 'visual_row_numeric_candidates_manual_validation_required' : 'no_same_visual_row_numeric_candidates_found'
     });
   }
+  // Preserve coordinate-level evidence for the next validation pass. This is
+  // intentionally diagnostic: it does not assign current/comparative columns.
+  const visualLayoutDiagnostics = diagnosticPageNumbers.map(pageNumber => {
+    const lines = layoutMap.get(pageNumber) || [];
+    const relevantLines = lines.filter(line => {
+      const normalized = codalPilotNormalizeDigits(codalPilotNormalizePdfText(line.text || ''));
+      return /\\d{4}\\s*[/.-]\\s*\\d{1,2}\\s*[/.-]\\s*\\d{1,2}/.test(normalized)
+        || /سود|سهام|خزانه|حقوق مالکانه|وجه نقد|بدهی|دارایی|موجودی|تسهیلات|فعالیت|سرمایه گذاری|تأمین مالی|تامين مالي/.test(normalized)
+        || codalPilotParseGroupedFinancialAmounts(normalized, 8).length > 0;
+    }).slice(0, 100);
+    const serializeLine = line => ({
+      y: line.y,
+      text: String(line.text || '').slice(0, 500),
+      bounds: line.bounds || null,
+      itemCount: line.itemCount || (line.items || []).length,
+      items: (line.items || []).slice(0, 40).map(item => ({
+        text: String(item.text || '').slice(0, 160),
+        x: item.x,
+        y: item.y,
+        width: item.width,
+        height: item.height
+      }))
+    });
+    return {
+      page: pageNumber,
+      lineCount: lines.length,
+      relevantLineCount: relevantLines.length,
+      dateHeaderRows: relevantLines.filter(line =>
+        /\\d{4}\\s*[/.-]\\s*\\d{1,2}\\s*[/.-]\\s*\\d{1,2}/.test(
+          codalPilotNormalizeDigits(codalPilotNormalizePdfText(line.text || ''))
+        )
+      ).slice(0, 16).map(serializeLine),
+      relevantRows: relevantLines.map(serializeLine)
+    };
+  });
   return {
     applicable: true, statements: results,
     totalCandidateRows: results.reduce((sum, item) => sum + item.candidateRowCount, 0),
+    visualLayoutDiagnostics,
+    visualLayoutDiagnosticsPageCount: visualLayoutDiagnostics.length,
     scoringEligible: false,
-    extractionMethod: 'PDF.js text-item transform coordinates; y-based visual row grouping; label and values must share one visual row',
-    limitation: 'گروه‌بندی بصری ردیف‌ها از مختصات PDF.js انجام می‌شود، اما نگاشت افقی ستون‌ها به دوره جاری/مقایسه‌ای یا نوع تغییر هنوز قطعی نیست. راست‌به‌چپ بودن، سلول‌های چندخطی، ارقام شکسته و ردیف‌های ادغام‌شده می‌توانند ابهام ایجاد کنند. تا کنترل ستون‌ها، واحد، دوره، تطبیق حسابداری و اصلاحیه، هیچ مقدار تأییدشده یا قابل ورود به امتیاز بنیادی نیست.'
+    extractionMethod: 'PDF.js text-item transform coordinates; y-based visual row grouping; raw item coordinates retained for diagnostic inspection',
+    limitation: 'گروه‌بندی بصری ردیف‌ها از مختصات PDF.js انجام می‌شود، اما نگاشت افقی ستون‌ها به دوره جاری/مقایسه‌ای یا نوع تغییر هنوز قطعی نیست. داده مختصات متن و اجزای هر ردیف فقط برای تشخیص علت شکست تطبیق و بررسی دستی ثبت می‌شود و هیچ نگاشت ستونی را تأیید نمی‌کند. راست‌به‌چپ بودن، سلول‌های چندخطی، ارقام شکسته و ردیف‌های ادغام‌شده می‌توانند ابهام ایجاد کنند. تا کنترل ستون‌ها، واحد، دوره، تطبیق حسابداری و اصلاحیه، هیچ مقدار تأییدشده یا قابل ورود به امتیاز بنیادی نیست.'
   };
 }
 
@@ -7062,7 +7103,19 @@ async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
         row.items.sort((a, b) => a.x - b.x);
         const left = Math.min(...row.items.map(item => item.x));
         const right = Math.max(...row.items.map(item => item.x + item.width));
-        return { y: row.y, text: row.items.map(item => item.text).join(' '), bounds: { left, right }, itemCount: row.items.length };
+        return {
+          y: row.y,
+          text: row.items.map(item => item.text).join(' '),
+          bounds: { left, right },
+          itemCount: row.items.length,
+          items: row.items.map(item => ({
+            text: item.text,
+            x: item.x,
+            y: item.y,
+            width: item.width,
+            height: item.height
+          }))
+        };
       }).sort((a, b) => b.y - a.y);
       layoutPages.push({ page: pageNumber, lines });
       const normalizedPageText = codalPilotNormalizeDigits(codalPilotNormalizePdfText(pageText));
@@ -7179,7 +7232,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.45-codal-visual-row-diagnostics',
+    version: 'v6.2.46-codal-coordinate-evidence-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
