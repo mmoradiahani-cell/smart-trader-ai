@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.62</title>
+  <title>Smart Trader AI v6.2.63</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.62 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.63 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -7909,6 +7909,85 @@ function codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, document
   };
 }
 
+function codalPilotScanOpeningScopeCaptions(scopeEvidenceSources = [], pageLimit = 5) {
+  // This is a title/caption candidate scan, not a decision about the report's
+  // standalone/consolidated scope. It is intentionally limited to opening pages.
+  const definitions = [
+    { scopeType: 'consolidated', phrase: 'صورت های مالی تلفیقی' },
+    { scopeType: 'separate', phrase: 'صورت های مالی جداگانه' },
+    { scopeType: 'separate', phrase: 'صورت های مالی منفرد' }
+  ];
+  const scannedSources = (Array.isArray(scopeEvidenceSources) ? scopeEvidenceSources : [])
+    .filter(source => Number(source.pageNumber || 0) > 0).slice(0, pageLimit);
+  const candidates = [];
+  const excludedMatches = [];
+  let excludedMatchCount = 0;
+  const pages = scannedSources.map(source => ({
+    pageNumber: source.pageNumber,
+    textLength: String(source.text || '').length,
+    openingPreview: String(source.text || '').slice(0, 320)
+  }));
+  const isSubsidiaryContext = compact => [
+    'شرکت های فرعی', 'شرکت های وابسته', 'فهرست شرکت', 'زیرمجموعه', 'مشمول تلفیق'
+  ].some(term => compact.includes(codalPilotCompactPdfText(term)));
+
+  for (const source of scannedSources) {
+    const pageNumber = Number(source.pageNumber || 0);
+    const pageText = String(source.text || '');
+    if (!pageNumber || !pageText) continue;
+    for (const definition of definitions) {
+      const basePattern = codalPilotFlexiblePdfRegex(definition.phrase);
+      if (!basePattern) continue;
+      const pattern = new RegExp(basePattern.source, 'giu');
+      let match;
+      while ((match = pattern.exec(pageText))) {
+        const start = Math.max(0, match.index - 140);
+        const end = Math.min(pageText.length, match.index + match[0].length + 220);
+        const snippet = pageText.slice(start, end).replace(/\s+/g, ' ').trim();
+        const compactSnippet = codalPilotCompactPdfText(snippet);
+        const subsidiaryContext = isSubsidiaryContext(compactSnippet);
+        const openingCaptionPosition = pageNumber <= 5 && match.index <= 1800;
+        const candidate = openingCaptionPosition && !subsidiaryContext;
+        const entry = {
+          scopeType: definition.scopeType,
+          phrase: definition.phrase,
+          pageNumber,
+          pageCharacterOffset: match.index,
+          snippet,
+          classification: candidate
+            ? 'opening_page_scope_caption_candidate_manual_review'
+            : (subsidiaryContext
+              ? 'subsidiary_or_group_reference_not_document_scope'
+              : 'non_opening_scope_phrase_mention_manual_review'),
+          diagnosticOnly: true
+        };
+        if (candidate) candidates.push(entry);
+        else {
+          excludedMatchCount += 1;
+          if (excludedMatches.length < 12) excludedMatches.push(entry);
+        }
+        if (!match[0].length) pattern.lastIndex += 1;
+      }
+    }
+  }
+
+  return {
+    pagesScanned: scannedSources.length,
+    pageLimit,
+    candidateCount: candidates.length,
+    candidates,
+    excludedMatchCount,
+    excludedMatches,
+    pages,
+    status: candidates.length
+      ? 'opening_page_scope_caption_candidates_manual_review'
+      : 'no_explicit_opening_scope_caption_found_manual_review',
+    scopeVerified: false,
+    diagnosticOnly: true,
+    note: 'عبارت مستقل یا تلفیقی در صفحات آغازین فقط نامزد عنوان/زیرعنوان است؛ تا بازبینی سند و تطبیق اطلاعیه، دامنه صورت مالی تأیید نمی‌شود.'
+  };
+}
+
 function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], layoutPages = []) {
   const raw = String(text || '');
   const normalizedText = codalPilotNormalizeDigits(codalPilotNormalizePdfText(raw));
@@ -7959,6 +8038,7 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], l
   const scopeEvidenceSources = Array.isArray(pageTexts) && pageTexts.length
     ? pageTexts.map((value, index) => ({ pageNumber: index + 1, text: codalPilotNormalizeDigits(codalPilotNormalizePdfText(value || '')) }))
     : [{ pageNumber: null, text: normalizedText }];
+  const openingPageScopeCaptionDiagnostics = codalPilotScanOpeningScopeCaptions(scopeEvidenceSources, 5);
   const scopeEvidenceMentions = [];
   const scopeEvidenceCounts = {};
   for (const definition of scopeEvidenceDefinitions) {
@@ -8039,7 +8119,8 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], l
     .filter(([key]) => key !== 'future_or_later_financial_statement_reference')
     .reduce((sum, [, count]) => sum + Number(count || 0), 0);
   let scopeContextInterpretationStatus = 'no_specific_scope_context_signal_manual_review';
-  if (financialStatementScopeCaptionCandidateCount > 0) scopeContextInterpretationStatus = 'financial_statement_scope_caption_candidate_manual_review';
+  if (openingPageScopeCaptionDiagnostics.candidateCount > 0) scopeContextInterpretationStatus = 'opening_page_scope_caption_candidates_manual_review';
+  else if (financialStatementScopeCaptionCandidateCount > 0) scopeContextInterpretationStatus = 'financial_statement_scope_caption_candidate_manual_review';
   else if (otherParentOwnerAttributionCount > 0) scopeContextInterpretationStatus = 'parent_owner_attribution_outside_eps_note_manual_review';
   else if (epsNoteParentOwnerAttributionCount > 0) scopeContextInterpretationStatus = 'eps_note_parent_owner_attribution_only_not_document_scope';
   else if (subsidiaryOrGroupConsolidationReferenceCount > 0) scopeContextInterpretationStatus = 'subsidiary_or_group_references_only_not_document_scope';
@@ -8051,6 +8132,8 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], l
   const scopeContextInterpretation = {
     scopeContextInterpretationStatus,
     financialStatementScopeCaptionCandidateCount,
+    openingPageScopeCaptionCandidateCount: openingPageScopeCaptionDiagnostics.candidateCount,
+    openingPageScopeCaptionStatus: openingPageScopeCaptionDiagnostics.status,
     subsidiaryOrGroupConsolidationReferenceCount,
     epsNoteParentOwnerAttributionCount,
     otherParentOwnerAttributionCount,
@@ -8074,6 +8157,7 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], l
     mentionCountsAreExact: true,
     mentionCountingMethod: 'global_flexible_regex_per_extracted_pdf_page',
     contextClassificationMethod: 'diagnostic_local_snippet_and_page_heading_heuristics_no_scope_or_audit_inference',
+    openingPageScopeCaptionDiagnostics,
     mentions: scopeEvidenceMentions,
     scopeVerified: false,
     auditStatusVerified: false,
@@ -8435,7 +8519,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.62-codal-eps-note-scope-context',
+    version: 'v6.2.63-codal-opening-scope-caption-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
