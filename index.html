@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.68</title>
+  <title>Smart Trader AI v6.2.69</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.68 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.69 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -8826,7 +8826,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.68-codal-balance-sheet-coordinate-reconciliation-diagnostics',
+    version: 'v6.2.69-codal-attachment-index-disagreement-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -9107,7 +9107,61 @@ async function runCodalPilot() {
     // This creates a review candidate only; it never marks the statement as fully verified.
     const attachmentRowsByTracingNo = report.checks.attachments?.items || [];
     const attachmentRowsByMainTable = report.checks.attachmentsByMainTableRowID?.items || [];
-    const mainTableAttachmentIds = new Set(attachmentRowsByMainTable.map(row => String(row.id ?? '')).filter(Boolean));
+    const attachmentIdsByTracingNo = [...new Set(attachmentRowsByTracingNo.map(row => String(row.id ?? '')).filter(Boolean))];
+    const attachmentIdsByMainTableRowID = [...new Set(attachmentRowsByMainTable.map(row => String(row.id ?? '')).filter(Boolean))];
+    const tracingAttachmentIdSet = new Set(attachmentIdsByTracingNo);
+    const mainTableAttachmentIds = new Set(attachmentIdsByMainTableRowID);
+    const sharedAttachmentIds = attachmentIdsByTracingNo.filter(id => mainTableAttachmentIds.has(id));
+    const tracingNoOnlyAttachmentIds = attachmentIdsByTracingNo.filter(id => !mainTableAttachmentIds.has(id));
+    const mainTableRowIDOnlyAttachmentIds = attachmentIdsByMainTableRowID.filter(id => !tracingAttachmentIdSet.has(id));
+    const tracingIndexOk = report.checks.attachments?.transportOk === true;
+    const mainTableIndexOk = report.checks.attachmentsByMainTableRowID?.transportOk === true;
+    let attachmentIndexReconciliationStatus = 'index_lookup_incomplete';
+    if (tracingIndexOk && mainTableIndexOk) {
+      if (attachmentIdsByTracingNo.length === 0 && attachmentIdsByMainTableRowID.length === 0) {
+        attachmentIndexReconciliationStatus = 'both_indexes_empty';
+      } else if (attachmentIdsByTracingNo.length === 0 || attachmentIdsByMainTableRowID.length === 0) {
+        attachmentIndexReconciliationStatus = 'one_index_empty';
+      } else if (sharedAttachmentIds.length === 0) {
+        attachmentIndexReconciliationStatus = 'indexes_disagree_no_shared_attachment_ids';
+      } else if (sharedAttachmentIds.length === attachmentIdsByTracingNo.length && sharedAttachmentIds.length === attachmentIdsByMainTableRowID.length) {
+        attachmentIndexReconciliationStatus = 'indexes_match_exactly';
+      } else {
+        attachmentIndexReconciliationStatus = 'indexes_partially_overlap';
+      }
+    }
+    const attachmentIndexReconciliation = {
+      selectedNoticeTracingNo: statementAttachmentCandidate?.tracingNo || null,
+      selectedNoticeMainTableRowID: statementAttachmentCandidate?.mainTableRowID || null,
+      tracingNoIndexTransportOk: tracingIndexOk,
+      mainTableRowIDIndexTransportOk: mainTableIndexOk,
+      tracingNoAttachmentIds: attachmentIdsByTracingNo,
+      mainTableRowIDAttachmentIds: attachmentIdsByMainTableRowID,
+      sharedAttachmentIds,
+      tracingNoOnlyAttachmentIds,
+      mainTableRowIDOnlyAttachmentIds,
+      status: attachmentIndexReconciliationStatus,
+      perTracingNoAttachment: attachmentRowsByTracingNo.map(row => ({
+        attachmentId: row.id ?? null,
+        fileName: row.fileName || '',
+        fileExtension: row.fileExtension || '',
+        rowOrder: row.rowOrder ?? null,
+        presentInMainTableRowIDIndex: mainTableAttachmentIds.has(String(row.id ?? '')),
+        crossIndexStatus: mainTableAttachmentIds.has(String(row.id ?? '')) ? 'present_in_both_indexes' : 'tracing_no_only_not_independently_confirmed'
+      })),
+      perMainTableRowIDAttachment: attachmentRowsByMainTable.map(row => ({
+        attachmentId: row.id ?? null,
+        fileName: row.fileName || '',
+        fileExtension: row.fileExtension || '',
+        rowOrder: row.rowOrder ?? null,
+        presentInTracingNoIndex: tracingAttachmentIdSet.has(String(row.id ?? '')),
+        crossIndexStatus: tracingAttachmentIdSet.has(String(row.id ?? '')) ? 'present_in_both_indexes' : 'main_table_row_id_only_not_independently_confirmed'
+      })),
+      diagnosticOnly: true,
+      causeInferred: false,
+      note: 'این گزارش فقط اختلاف یا اشتراک دو فهرست را در همین اجرا ثبت می‌کند؛ از اختلاف شناسه‌ها علت فنی، مرجع معتبرتر یا رد/تأیید واقعی پیوست استنباط نمی‌شود. فایل دریافت‌شده یا متن‌خوانی‌شده بدون تطبیق مستقل شناسه‌ها، پیوند تأییدشده محسوب نمی‌شود.'
+    };
+    report.checks.attachmentIndexReconciliation = attachmentIndexReconciliation;
     const attachmentLinkedStatementCandidates = attachmentRowsByTracingNo.filter(row => {
       const evidence = row.pdfExtraction?.evidence;
       return Boolean(
@@ -9140,6 +9194,10 @@ async function runCodalPilot() {
       selectedNoticeMainTableRowID: statementAttachmentCandidate?.mainTableRowID || null,
       attachmentIdsReturnedByTracingNo: attachmentRowsByTracingNo.map(row => row.id),
       attachmentIdsReturnedByMainTableRowID: attachmentRowsByMainTable.map(row => row.id),
+      attachmentIndexReconciliationStatus,
+      sharedAttachmentIds,
+      tracingNoOnlyAttachmentIds,
+      mainTableRowIDOnlyAttachmentIds,
       attachmentLinkedStatementCandidates,
       linkedCandidateCount: attachmentLinkedStatementCandidates.length,
       verifiedStatementCount: 0,
@@ -9190,6 +9248,10 @@ async function runCodalPilot() {
       linkedStatementCandidates: linkedStatementCandidateCount,
       statementContentLinkedCandidates: statementContentCandidateCount,
       attachmentLinkedStatementCandidates: attachmentLinkedStatementCandidates.length,
+      attachmentIndexReconciliationStatus,
+      attachmentsSharedAcrossIndexes: sharedAttachmentIds.length,
+      attachmentsPresentOnlyByTracingNo: tracingNoOnlyAttachmentIds.length,
+      attachmentsPresentOnlyByMainTableRowID: mainTableRowIDOnlyAttachmentIds.length,
       verifiedStatementCount: 0,
       validationPolicy: 'هیچ نامزد یا فایل پیوست بدون تکمیل تمام کنترل‌ها وارد تحلیل بنیادی نمی‌شود.',
       binaryAttachmentsDownloaded: binaryOk,
@@ -9228,7 +9290,7 @@ async function runCodalPilot() {
     const exactCount = report.checks.specificPreparedData?.exactIssuerRecordCount ?? 0;
     const relatedCount = report.checks.specificPreparedData?.symbolLinkedOtherIssuerCount ?? 0;
     const financialNoticeCount = report.checks.specificPreparedData?.exactIssuerFinancialStatementNoticeCount ?? 0;
-    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ PDFهای دریافت و امضاشده: ${pdfBinaryOk}؛ PDFهای متن‌خوانی‌شده: ${pdfParsedOk}؛ صورت‌های مالی دارای سرنخ‌های محتوایی همساز: ${pdfContentCluesConsistent}؛ گزارش‌های تفسیری دارای سرنخ‌های تکمیلی: ${pdfSupplementaryCluesConsistent}؛ انواع صورت مالی اصلی شناسایی‌شده: ${detectedStatementTypeLabels.join('، ') || 'هیچ‌کدام'}؛ انواع فاقد تأیید ساختاری: ${missingStatementTypeLabels.join('، ') || 'هیچ‌کدام'}؛ ردیف‌های عددی صورت مالی: ${numericRowsExtracted}؛ کنترل‌های حسابی کامل: ${arithmeticChecksPassed}؛ کنترل‌های ناقص/فاقد ردیف کافی: ${arithmeticChecksPartial + arithmeticChecksNotRun}؛ کنترل‌های دارای مغایرت واقعی: ${arithmeticChecksFailed}؛ دوره‌های قابل ارزیابیِ موفق: ${arithmeticPeriodChecksPassed}/${arithmeticPeriodChecksAssessed}؛ کل دوره‌های محاسباتی شامل ارزیابی‌نشده: ${arithmeticPeriodChecksTotal}؛ دوره‌های فاقد برچسب هم‌تراز و ارزیابی‌نشده: ${arithmeticPeriodChecksNotAssessed}؛ دوره‌های دارای مغایرت واقعی: ${arithmeticPeriodChecksFailed}؛ کنترل‌های حسابی ترازنامه بر پایه مختصات (تشخیصی): ${balanceSheetCoordinateChecksPassed} موفق، ${balanceSheetCoordinateChecksFailed} مغایر و ${balanceSheetCoordinateChecksNotAssessed} ارزیابی‌نشده؛ تاریخ‌های دارای هم‌راستایی هندسی همه ردیف‌های کلیدی: ${balanceSheetPeriodsWithGeometryAgreement}. هنوز هیچ داده بنیادی تأیید نشده است.`;
+    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ PDFهای دریافت و امضاشده: ${pdfBinaryOk}؛ PDFهای متن‌خوانی‌شده: ${pdfParsedOk}؛ صورت‌های مالی دارای سرنخ‌های محتوایی همساز: ${pdfContentCluesConsistent}؛ گزارش‌های تفسیری دارای سرنخ‌های تکمیلی: ${pdfSupplementaryCluesConsistent}؛ انواع صورت مالی اصلی شناسایی‌شده: ${detectedStatementTypeLabels.join('، ') || 'هیچ‌کدام'}؛ انواع فاقد تأیید ساختاری: ${missingStatementTypeLabels.join('، ') || 'هیچ‌کدام'}؛ ردیف‌های عددی صورت مالی: ${numericRowsExtracted}؛ کنترل‌های حسابی کامل: ${arithmeticChecksPassed}؛ کنترل‌های ناقص/فاقد ردیف کافی: ${arithmeticChecksPartial + arithmeticChecksNotRun}؛ کنترل‌های دارای مغایرت واقعی: ${arithmeticChecksFailed}؛ دوره‌های قابل ارزیابیِ موفق: ${arithmeticPeriodChecksPassed}/${arithmeticPeriodChecksAssessed}؛ کل دوره‌های محاسباتی شامل ارزیابی‌نشده: ${arithmeticPeriodChecksTotal}؛ دوره‌های فاقد برچسب هم‌تراز و ارزیابی‌نشده: ${arithmeticPeriodChecksNotAssessed}؛ دوره‌های دارای مغایرت واقعی: ${arithmeticPeriodChecksFailed}؛ کنترل‌های حسابی ترازنامه بر پایه مختصات (تشخیصی): ${balanceSheetCoordinateChecksPassed} موفق، ${balanceSheetCoordinateChecksFailed} مغایر و ${balanceSheetCoordinateChecksNotAssessed} ارزیابی‌نشده؛ تاریخ‌های دارای هم‌راستایی هندسی همه ردیف‌های کلیدی: ${balanceSheetPeriodsWithGeometryAgreement}؛ وضعیت تطبیق دو فهرست پیوست: ${attachmentIndexReconciliationStatus}؛ شناسه‌های مشترک دو فهرست: ${sharedAttachmentIds.length}؛ فقط در فهرست TracingNo: ${tracingNoOnlyAttachmentIds.length}؛ فقط در فهرست MainTableRowID: ${mainTableRowIDOnlyAttachmentIds.length}. هنوز هیچ داده بنیادی تأیید نشده است.`;
     report.summaryText = summaryText;
     output.textContent = JSON.stringify(report, null, 2);
     status.textContent = summaryText;
