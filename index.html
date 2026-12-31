@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.37</title>
+  <title>Smart Trader AI v6.2.38</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -359,7 +359,7 @@
   </section>
 
   <section class="card" id="codalPilotPanel">
-    <h2>پایلوت بنیادی — مرحله ۴: استخراج عددی و تطبیق اولیه صورت‌های مالی</h2>
+    <h2>پایلوت بنیادی — مرحله ۵: شناسایی ساختار چهار صورت مالی و قواعد دوره‌های مقایسه‌ای</h2>
     <p class="muted">این بخش فقط مسیر کشف اطلاعیه، تازگی فهرست، هویت گزارش، محتوای صورت مالی و دریافت باینری پیوست را بررسی می‌کند. پاسخ HTTP موفق به معنی صحت ناشر یا داده نیست. به رتبه‌بندی، امتیاز غربالگری، انتخاب نماد یا هشدارهای فعلی دست نمی‌زند و هیچ داده آزمایشی را وارد تصمیم معاملاتی نمی‌کند.</p>
     <div class="grid">
       <div class="metric"><small>نماد آزمایشی</small><strong>فولاد</strong></div>
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.37 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.38 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6433,7 +6433,163 @@ function codalPilotExtractStatementNumericRows(text, expectedNotice, documentRol
   };
 }
 
-function codalPilotPdfEvidence(text, expectedNotice, fileName) {
+function codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, documentRole) {
+  const expectedTypes = [
+    {
+      key: 'income_statement',
+      label: 'صورت سود و زیان',
+      headings: ['صورت سود و زیان'],
+      lineItems: ['درآمدهای عملیاتی', 'بهای تمام شده درآمدهای عملیاتی', 'سود ناخالص', 'سود عملیاتی', 'سود قبل از مالیات', 'هزینه مالیات بر درآمد', 'سود خالص'],
+      periodRule: 'flow_same_duration_previous_year',
+      periodRuleLabel: 'صورت عملکردی: دوره جاری در برابر دوره متناظر سال قبل'
+    },
+    {
+      key: 'financial_position',
+      label: 'صورت وضعیت مالی',
+      headings: ['صورت وضعیت مالی'],
+      lineItems: ['جمع دارایی ها', 'جمع بدهی ها', 'جمع حقوق مالکانه', 'موجودی مواد و کالا', 'دریافتنی های تجاری', 'موجودی نقد', 'تسهیلات مالی'],
+      periodRule: 'snapshot_previous_fiscal_year_end',
+      periodRuleLabel: 'صورت وضعیتی: تاریخ گزارش در برابر پایان سال مالی قبل'
+    },
+    {
+      key: 'equity_changes',
+      label: 'صورت تغییرات در حقوق مالکانه',
+      headings: ['صورت تغییرات در حقوق مالکانه', 'تغییرات در حقوق مالکانه', 'تغییرات حقوق مالکانه'],
+      lineItems: ['سود خالص دوره', 'سود سهام مصوب', 'خرید سهام خزانه', 'فروش سهام خزانه', 'جمع حقوق مالکانه', 'سایر تغییرات در حقوق مالکانه'],
+      periodRule: 'movement_same_duration_previous_year',
+      periodRuleLabel: 'صورت تغییرات: دوره جاری در برابر دوره متناظر سال قبل؛ مانده‌های ابتدا/انتها جداگانه‌اند'
+    },
+    {
+      key: 'cash_flows',
+      label: 'صورت جریان وجوه نقد',
+      headings: ['صورت جریان وجوه نقد', 'صورت جریان های نقدی', 'صورت جریانهای نقدی', 'صورت جریان نقدی'],
+      lineItems: ['وجوه نقد حاصل از فعالیت های عملیاتی', 'خالص وجه نقد حاصل از فعالیت های عملیاتی', 'جریان خالص ورود وجه نقد', 'جریان های نقدی حاصل از فعالیت های عملیاتی', 'فعالیت های سرمایه گذاری', 'فعالیت های تامین مالی', 'خرید دارایی های ثابت مشهود', 'مانده وجه نقد پایان دوره', 'افزایش یا کاهش وجه نقد'],
+      periodRule: 'flow_same_duration_previous_year',
+      periodRuleLabel: 'صورت جریان نقد: جریان دوره جاری در برابر دوره متناظر سال قبل'
+    }
+  ];
+
+  if (documentRole !== 'financial_statements_document') {
+    return {
+      applicable: false,
+      reason: 'ساختار چهار صورت مالی فقط در فایل صورت‌های مالی اصلی ارزیابی می‌شود؛ گزارش تفسیری جدا نگه داشته می‌شود.',
+      expectedStatementTypes: expectedTypes.map(item => item.key),
+      detectedStatementTypes: [],
+      sections: [],
+      diagnosticOnly: true
+    };
+  }
+
+  const pages = (Array.isArray(pageTexts) ? pageTexts : []).map((value, index) => ({
+    page: index + 1,
+    text: codalPilotNormalizeDigits(codalPilotNormalizePdfText(value || '')),
+    compact: codalPilotCompactPdfText(value || '')
+  })).filter(item => item.text);
+  const noticeTitle = String(expectedNotice?.title || '');
+  const currentPeriod = codalPilotExtractPeriodDates(noticeTitle)[0] || null;
+  const durationMatch = codalPilotNormalizeDigits(codalPilotNormalizePdfText(noticeTitle)).match(/(\d{1,2})\s*ماهه/);
+  const durationMonths = durationMatch ? Number(durationMatch[1]) : null;
+  const samePeriodPreviousYear = (() => {
+    if (!currentPeriod || !durationMonths || durationMonths < 1 || durationMonths > 9) return null;
+    const match = currentPeriod.match(/^(13|14)(\d{2})\/(\d{2})\/(\d{2})$/);
+    if (!match) return null;
+    const priorYear = Number(`${match[1]}${match[2]}`) - 1;
+    return `${priorYear}/${match[3]}/${match[4]}`;
+  })();
+  const dateKey = value => String(value || '').replace(/\D/g, '');
+  const toSortableDate = value => {
+    const digits = dateKey(value);
+    return /^\d{8}$/.test(digits) ? digits : '';
+  };
+
+  const sections = expectedTypes.map(definition => {
+    const pageEvidence = [];
+    for (const page of pages) {
+      const headingMatched = definition.headings.some(label => {
+        const pattern = codalPilotFlexiblePdfRegex(label);
+        return Boolean(pattern && pattern.test(page.text));
+      });
+      if (!headingMatched) continue;
+      const matchedLineItems = definition.lineItems.filter(label => {
+        const pattern = codalPilotFlexiblePdfRegex(label);
+        return Boolean(pattern && pattern.test(page.text));
+      });
+      const dates = codalPilotExtractPeriodDates(page.text);
+      pageEvidence.push({
+        page: page.page,
+        headingMatched: true,
+        matchedLineItems,
+        lineItemEvidenceCount: matchedLineItems.length,
+        currentPeriodFoundOnPage: Boolean(currentPeriod && dates.some(date => dateKey(date) === dateKey(currentPeriod))),
+        periodDatesFound: dates
+      });
+    }
+
+    // A table-of-contents heading alone is not enough: require at least two
+    // statement-specific line items on the same page before calling it detected.
+    const strongPages = pageEvidence.filter(item => item.lineItemEvidenceCount >= 2 && item.currentPeriodFoundOnPage);
+    const dates = [...new Set(strongPages.flatMap(item => item.periodDatesFound))];
+    const allLineItems = [...new Set(strongPages.flatMap(item => item.matchedLineItems))];
+    const currentFound = Boolean(currentPeriod && dates.some(date => dateKey(date) === dateKey(currentPeriod)));
+    let comparativePeriod = null;
+    let expectedComparativePeriod = null;
+    let periodRuleStatus = 'not_assessed_no_strong_section';
+
+    if (strongPages.length) {
+      if (definition.key === 'financial_position') {
+        const earlierDates = dates.filter(date => date !== currentPeriod && toSortableDate(date) && toSortableDate(currentPeriod) && toSortableDate(date) < toSortableDate(currentPeriod));
+        earlierDates.sort((a, b) => toSortableDate(b).localeCompare(toSortableDate(a)));
+        comparativePeriod = earlierDates[0] || null;
+        periodRuleStatus = currentFound && comparativePeriod
+          ? 'prior_date_observed_fiscal_year_end_not_independently_verified'
+          : (currentFound ? 'current_date_found_comparative_snapshot_missing' : 'current_period_date_missing');
+      } else {
+        expectedComparativePeriod = samePeriodPreviousYear;
+        comparativePeriod = expectedComparativePeriod && dates.find(date => dateKey(date) === dateKey(expectedComparativePeriod)) || null;
+        periodRuleStatus = currentFound && comparativePeriod
+          ? 'current_and_same_period_previous_year_found'
+          : (currentFound ? (expectedComparativePeriod ? 'same_period_previous_year_not_found' : 'comparative_rule_requires_explicit_period') : 'current_period_date_missing');
+      }
+    }
+
+    return {
+      key: definition.key,
+      label: definition.label,
+      detected: strongPages.length > 0,
+      confidence: strongPages.length > 0 ? 'heading_plus_at_least_two_statement_line_items_and_current_period_date' : (pageEvidence.length ? 'heading_or_line_items_or_current_period_insufficient' : 'not_detected'),
+      headingCandidatePages: pageEvidence.map(item => item.page),
+      detectedPages: strongPages.map(item => item.page),
+      matchedLineItems: allLineItems,
+      periodRule: definition.periodRule,
+      periodRuleLabel: definition.periodRuleLabel,
+      currentPeriodFromNotice: currentPeriod,
+      expectedComparativePeriod,
+      comparativePeriodObserved: comparativePeriod,
+      periodDatesFound: dates,
+      currentPeriodFoundInSection: currentFound,
+      periodRuleStatus,
+      manualReviewRequired: true
+    };
+  });
+
+  const detectedTypes = sections.filter(item => item.detected).map(item => item.key);
+  return {
+    applicable: true,
+    expectedStatementTypes: expectedTypes.map(item => item.key),
+    detectedStatementTypes: detectedTypes,
+    missingStatementTypes: sections.filter(item => !item.detected).map(item => item.key),
+    detectedCount: detectedTypes.length,
+    expectedCount: expectedTypes.length,
+    allFourDetected: detectedTypes.length === expectedTypes.length,
+    sections,
+    periodRulePolicy: 'برای صورت سود و زیان، جریان وجوه نقد و تغییرات حقوق مالکانه، دوره عملکردی متناظر سال قبل بررسی می‌شود؛ برای صورت وضعیت مالی، تاریخ مقایسه باید از خود صفحه و در برابر پایان سال مالی قبل استخراج شود و از روی تاریخ جاری حدس زده نمی‌شود.',
+    diagnosticOnly: true,
+    scoringEligible: false,
+    limitation: 'تشخیص ساختار بر اساس عنوان و حداقل دو قلم شاخص در متن هر صفحه است؛ عدم تشخیص به معنی نبود صورت مالی نیست. تأیید نهایی باید با صفحه‌بندی PDF، جدول اصلی، واحد و مستقل/تلفیقی انجام شود.'
+  };
+}
+
+function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = []) {
   const raw = String(text || '');
   const normalizedText = codalPilotNormalizeDigits(codalPilotNormalizePdfText(raw));
   const compactText = codalPilotCompactPdfText(raw);
@@ -6514,9 +6670,11 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName) {
   const supplementaryContentCluesConsistent = documentRole === 'interpretive_performance_report'
     && identityAndPeriodSupported && unitSupported && enoughLineItems;
   const numericalExtraction = codalPilotExtractStatementNumericRows(normalizedText, expectedNotice, documentRole);
+  const statementStructure = codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, documentRole);
 
   return {
     documentRole,
+    statementStructure,
     issuerNameFoundInPdf: issuerNameFound,
     issuerNameExactMatchInPdf: pdfIssuerExact,
     issuerNameMatchType,
@@ -6557,6 +6715,7 @@ async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
     const pagePreviews = [];
     const textParts = [];
     const pageTextRanges = [];
+    const normalizedPageTexts = [];
     let runningTextOffset = 0;
     let extractedPageCount = 0;
     for (let pageNumber = 1; pageNumber <= maxPages; pageNumber++) {
@@ -6565,6 +6724,7 @@ async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
       const pageText = content.items.map(item => item && typeof item.str === 'string' ? item.str : '').filter(Boolean).join(' ');
       const normalizedPageText = codalPilotNormalizeDigits(codalPilotNormalizePdfText(pageText));
       pageTextRanges.push({ page: pageNumber, start: runningTextOffset, end: runningTextOffset + normalizedPageText.length });
+      normalizedPageTexts.push(normalizedPageText);
       textParts.push(pageText);
       runningTextOffset += normalizedPageText.length + 1;
       extractedPageCount++;
@@ -6573,7 +6733,7 @@ async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
     }
     const allText = textParts.join('\n');
     const normalizedAllText = textParts.map(pageText => codalPilotNormalizeDigits(codalPilotNormalizePdfText(pageText))).join('\n');
-    const evidence = codalPilotPdfEvidence(normalizedAllText, selectedNotice, fileMeta.fileName || '');
+    const evidence = codalPilotPdfEvidence(normalizedAllText, selectedNotice, fileMeta.fileName || '', normalizedPageTexts);
     if (evidence?.numericalExtraction?.rows?.length) {
       for (const row of evidence.numericalExtraction.rows) {
         const sourcePage = pageTextRanges.find(range => row.sourceOffset >= range.start && row.sourceOffset <= range.end);
@@ -6676,7 +6836,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.37-codal-netprofit-context-guard',
+    version: 'v6.2.38-codal-statement-structure-period-rules',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -6953,6 +7113,13 @@ async function runCodalPilot() {
     const pdfContentCluesConsistent = (report.checks.attachments?.items || []).filter(row => row.pdfExtraction?.evidence?.contentCluesConsistent).length;
     const pdfSupplementaryCluesConsistent = (report.checks.attachments?.items || []).filter(row => row.pdfExtraction?.evidence?.supplementaryContentCluesConsistent).length;
     const primaryNumericExtractions = (report.checks.attachments?.items || []).map(row => row.pdfExtraction?.evidence?.numericalExtraction).filter(row => row?.applicable);
+    const primaryStatementStructures = (report.checks.attachments?.items || []).map(row => row.pdfExtraction?.evidence?.statementStructure).filter(row => row?.applicable);
+    const statementTypeLabels = { income_statement: 'صورت سود و زیان', financial_position: 'صورت وضعیت مالی', equity_changes: 'صورت تغییرات در حقوق مالکانه', cash_flows: 'صورت جریان وجوه نقد' };
+    const detectedStatementTypeKeys = [...new Set(primaryStatementStructures.flatMap(item => item.detectedStatementTypes || []))];
+    const detectedStatementTypeLabels = detectedStatementTypeKeys.map(key => statementTypeLabels[key] || key);
+    const missingStatementTypeKeys = Object.keys(statementTypeLabels).filter(key => !detectedStatementTypeKeys.includes(key));
+    const missingStatementTypeLabels = missingStatementTypeKeys.map(key => statementTypeLabels[key]);
+    const statementPeriodRuleResults = primaryStatementStructures.flatMap(item => item.sections || []).map(item => ({ key: item.key, periodRuleStatus: item.periodRuleStatus, detected: item.detected, currentPeriod: item.currentPeriodFromNotice, expectedComparativePeriod: item.expectedComparativePeriod, comparativePeriodObserved: item.comparativePeriodObserved }));
     const numericRowsExtracted = primaryNumericExtractions.reduce((sum, row) => sum + (row.numericRowsFound || 0), 0);
     const arithmeticChecksPassed = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticChecksPassed || 0), 0);
     const arithmeticChecksFailed = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticChecksFailed || 0), 0);
@@ -6984,6 +7151,11 @@ async function runCodalPilot() {
       pdfTextExtractionSuccessful: pdfParsedOk,
       pdfsWithConsistentIssuerPeriodUnitAndFinancialLineClues: pdfContentCluesConsistent,
       supplementaryReportsWithConsistentContentClues: pdfSupplementaryCluesConsistent,
+      primaryFinancialStatementTypesDetected: detectedStatementTypeLabels,
+      primaryFinancialStatementTypesDetectedCount: detectedStatementTypeKeys.length,
+      primaryFinancialStatementTypesMissingOrUnconfirmed: missingStatementTypeLabels,
+      primaryFinancialStatementPeriodRuleResults: statementPeriodRuleResults,
+      primaryFinancialStatementStructureDiagnosticOnly: true,
       primaryStatementNumericRowsExtracted: numericRowsExtracted,
       primaryStatementArithmeticChecksPassed: arithmeticChecksPassed,
       primaryStatementArithmeticChecksFailed: arithmeticChecksFailed,
@@ -6998,14 +7170,14 @@ async function runCodalPilot() {
       pdfTextExtractionMeansFinancialStatementVerified: false,
       binaryDownloadMeansContentVerified: false,
       fundamentalScoringEnabled: false,
-      decision: 'استخراج متن PDF فقط سرنخ و شواهد محتوایی می‌سازد؛ تا تأیید مستقل/تلفیقی، واحد، دوره، حسابرسی، اصلاحیه و تطبیق مقادیر هیچ داده‌ای وارد تحلیل بنیادی یا رتبه‌بندی نمی‌شود.'
+      decision: 'استخراج متن PDF و تشخیص ساختار چهار صورت مالی فقط شواهد تشخیصی می‌سازند؛ تا تأیید مستقل/تلفیقی، واحد، دوره، حسابرسی، اصلاحیه و تطبیق مقادیر هیچ داده‌ای وارد تحلیل بنیادی یا رتبه‌بندی نمی‌شود.'
     };
     const specificDate = report.checks.specificPreparedData?.latestMonthlyForFooladIssuer;
     const globalDate = report.checks.globalPreparedData?.latestMonthlyForFooladIssuer;
     const exactCount = report.checks.specificPreparedData?.exactIssuerRecordCount ?? 0;
     const relatedCount = report.checks.specificPreparedData?.symbolLinkedOtherIssuerCount ?? 0;
     const financialNoticeCount = report.checks.specificPreparedData?.exactIssuerFinancialStatementNoticeCount ?? 0;
-    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ PDFهای دریافت و امضاشده: ${pdfBinaryOk}؛ PDFهای متن‌خوانی‌شده: ${pdfParsedOk}؛ صورت‌های مالی دارای سرنخ‌های محتوایی همساز: ${pdfContentCluesConsistent}؛ گزارش‌های تفسیری دارای سرنخ‌های تکمیلی: ${pdfSupplementaryCluesConsistent}؛ ردیف‌های عددی صورت مالی: ${numericRowsExtracted}؛ کنترل‌های حسابی کامل: ${arithmeticChecksPassed}؛ کنترل‌های ناقص/فاقد ردیف کافی: ${arithmeticChecksPartial + arithmeticChecksNotRun}؛ کنترل‌های دارای مغایرت واقعی: ${arithmeticChecksFailed}؛ دوره‌های قابل ارزیابیِ موفق: ${arithmeticPeriodChecksPassed}/${arithmeticPeriodChecksAssessed}؛ کل دوره‌های محاسباتی شامل ارزیابی‌نشده: ${arithmeticPeriodChecksTotal}؛ دوره‌های فاقد برچسب هم‌تراز و ارزیابی‌نشده: ${arithmeticPeriodChecksNotAssessed}؛ دوره‌های دارای مغایرت واقعی: ${arithmeticPeriodChecksFailed}. هنوز هیچ داده بنیادی تأیید نشده است.`;
+    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ PDFهای دریافت و امضاشده: ${pdfBinaryOk}؛ PDFهای متن‌خوانی‌شده: ${pdfParsedOk}؛ صورت‌های مالی دارای سرنخ‌های محتوایی همساز: ${pdfContentCluesConsistent}؛ گزارش‌های تفسیری دارای سرنخ‌های تکمیلی: ${pdfSupplementaryCluesConsistent}؛ انواع صورت مالی اصلی شناسایی‌شده: ${detectedStatementTypeLabels.join('، ') || 'هیچ‌کدام'}؛ انواع فاقد تأیید ساختاری: ${missingStatementTypeLabels.join('، ') || 'هیچ‌کدام'}؛ ردیف‌های عددی صورت مالی: ${numericRowsExtracted}؛ کنترل‌های حسابی کامل: ${arithmeticChecksPassed}؛ کنترل‌های ناقص/فاقد ردیف کافی: ${arithmeticChecksPartial + arithmeticChecksNotRun}؛ کنترل‌های دارای مغایرت واقعی: ${arithmeticChecksFailed}؛ دوره‌های قابل ارزیابیِ موفق: ${arithmeticPeriodChecksPassed}/${arithmeticPeriodChecksAssessed}؛ کل دوره‌های محاسباتی شامل ارزیابی‌نشده: ${arithmeticPeriodChecksTotal}؛ دوره‌های فاقد برچسب هم‌تراز و ارزیابی‌نشده: ${arithmeticPeriodChecksNotAssessed}؛ دوره‌های دارای مغایرت واقعی: ${arithmeticPeriodChecksFailed}. هنوز هیچ داده بنیادی تأیید نشده است.`;
     report.summaryText = summaryText;
     output.textContent = JSON.stringify(report, null, 2);
     status.textContent = summaryText;
