@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.50</title>
+  <title>Smart Trader AI v6.2.51</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.50 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.51 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -7698,11 +7698,29 @@ async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
         const displayTransform = composeAffine(viewportTransform, rawTransform);
         const itemWidth = Math.max(0, Number(item.width || 0));
         const itemHeight = Math.max(0, Number(item.height || Math.hypot(rawTransform[2], rawTransform[3]) || 0));
+        // PDF.js TextItem width/height are already expressed in page units.
+        // The affine transform carries font scale, so applying it to width/height
+        // directly would multiply the text size a second time. Use its normalized
+        // basis vectors for the item extents and transform only the origin.
+        const origin = affinePoint(viewportTransform, rawTransform[4], rawTransform[5]);
+        const baselineLength = Math.hypot(displayTransform[0], displayTransform[1]) || 1;
+        const perpendicularLength = Math.hypot(displayTransform[2], displayTransform[3]) || 1;
+        const baselineUnit = {
+          x: displayTransform[0] / baselineLength,
+          y: displayTransform[1] / baselineLength
+        };
+        const perpendicularUnit = {
+          x: displayTransform[2] / perpendicularLength,
+          y: displayTransform[3] / perpendicularLength
+        };
         const corners = [
-          affinePoint(displayTransform, 0, 0),
-          affinePoint(displayTransform, itemWidth, 0),
-          affinePoint(displayTransform, 0, itemHeight),
-          affinePoint(displayTransform, itemWidth, itemHeight)
+          origin,
+          { x: origin.x + baselineUnit.x * itemWidth, y: origin.y + baselineUnit.y * itemWidth },
+          { x: origin.x + perpendicularUnit.x * itemHeight, y: origin.y + perpendicularUnit.y * itemHeight },
+          {
+            x: origin.x + baselineUnit.x * itemWidth + perpendicularUnit.x * itemHeight,
+            y: origin.y + baselineUnit.y * itemWidth + perpendicularUnit.y * itemHeight
+          }
         ];
         const viewportBounds = {
           left: Math.min(...corners.map(point => point.x)),
@@ -7726,6 +7744,28 @@ async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
           viewportY: viewportBounds.top
         };
       }).filter(item => Number.isFinite(item.x) && Number.isFinite(item.y));
+      const viewportGeometryDiagnostics = (() => {
+        const width = Number(viewport.width);
+        const height = Number(viewport.height);
+        const validBounds = positioned.filter(item => item.viewportBounds
+          && [item.viewportBounds.left, item.viewportBounds.top, item.viewportBounds.right, item.viewportBounds.bottom]
+            .every(Number.isFinite));
+        const within = validBounds.filter(item => item.viewportBounds.left >= -0.5
+          && item.viewportBounds.top >= -0.5
+          && item.viewportBounds.right <= width + 0.5
+          && item.viewportBounds.bottom <= height + 0.5);
+        return {
+          itemCount: validBounds.length,
+          boundsWithinViewportCount: within.length,
+          boundsOutsideViewportCount: validBounds.length - within.length,
+          boundsWithinViewportRatio: validBounds.length
+            ? Number((within.length / validBounds.length).toFixed(4)) : null,
+          viewportWidth: width,
+          viewportHeight: height,
+          boundsMethod: 'origin-transformed-plus-normalized-text-basis-vectors',
+          diagnosticOnly: true
+        };
+      })();
       const visualRows = [];
       for (const item of positioned) {
         let row = visualRows.find(candidate => Math.abs(candidate.y - item.y) <= 3.2);
@@ -7768,7 +7808,8 @@ async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
           viewportWidth: Number(viewport.width),
           viewportHeight: Number(viewport.height),
           viewportRotation: Number(viewport.rotation ?? pageRotation),
-          coordinateSpaces: ['pdf_user_space_raw', 'viewport_display_space']
+          coordinateSpaces: ['pdf_user_space_raw', 'viewport_display_space'],
+          textItemGeometryDiagnostics: viewportGeometryDiagnostics
         }
       });
       const normalizedPageText = codalPilotNormalizeDigits(codalPilotNormalizePdfText(pageText));
@@ -7885,7 +7926,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.50-codal-equity-text-orientation-diagnostics',
+    version: 'v6.2.51-codal-viewport-geometry-correction',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
