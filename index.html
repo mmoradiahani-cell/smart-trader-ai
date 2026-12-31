@@ -1,11 +1,11 @@
-                  <!doctype html>
+                   <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.56</title>
+  <title>Smart Trader AI v6.2.57</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.56 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.57 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -7075,6 +7075,33 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
             diagnosticOnly: true,
             mappingVerified: false
           })),
+          orderedColumnSequenceEvidence: mappedRows.slice(0, 100).map(row => {
+            const headerOrder = [...anchors].sort((a, b) => a.x - b.x);
+            const numericOrder = [...row.values].sort((a, b) => a.viewportX - b.viewportX);
+            const pairedCount = Math.min(headerOrder.length, numericOrder.length);
+            const pairs = Array.from({ length: pairedCount }, (_, index) => ({
+              headerDate: headerOrder[index].date,
+              headerX: headerOrder[index].x,
+              numericRawValue: numericOrder[index].rawValue,
+              numericValue: numericOrder[index].value,
+              numericX: numericOrder[index].viewportX,
+              absoluteDeltaX: Math.abs(headerOrder[index].x - numericOrder[index].viewportX),
+              ordinalPairOnly: true
+            }));
+            return {
+              sourceY: row.sourceY,
+              keyCandidates: row.keyCandidates,
+              labelCandidates: row.labelCandidates,
+              headerCount: headerOrder.length,
+              numericValueCount: numericOrder.length,
+              pairedCount,
+              countsEqual: headerOrder.length === numericOrder.length,
+              pairs,
+              interpretation: 'left-to-right ordinal pairing is a diagnostic ordering clue only; it does not establish cell boundaries, column membership, or period role',
+              diagnosticOnly: true,
+              mappingVerified: false
+            };
+          }),
           warning: 'این شواهد فقط ترتیب و مختصات اجزای متنی ردیف و سرستون تاریخ را ثبت می‌کند؛ مرز واقعی سلول، تعلق عدد به ستون و نقش دوره مالی را اثبات نمی‌کند.',
           diagnosticOnly: true,
           mappingVerified: false
@@ -8160,7 +8187,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.56-codal-table-structure-evidence',
+    version: 'v6.2.57-codal-ordered-column-sequence-evidence',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
