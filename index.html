@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.51</title>
+  <title>Smart Trader AI v6.2.52</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.51 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.52 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6771,7 +6771,7 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
   // This is evidence only: no candidate values are rewritten or auto-verified.
   const periodColumnMappingDiagnostics = [];
   const layoutPageMeta = new Map((layoutPages || []).map(item => [item.page, item.pageGeometry || null]));
-  const periodHeaderAnchorsForPage = pageNumber => {
+  const periodHeaderAnchorsForPage = (pageNumber, numericRows = []) => {
     const lines = layoutMap.get(pageNumber) || [];
     const anchors = [];
     for (const line of lines) {
@@ -6787,22 +6787,105 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
         });
       }
     }
-    if (!anchors.length) return [];
-    const topY = Math.min(...anchors.map(anchor => anchor.y));
-    const topAnchors = anchors.filter(anchor => anchor.y <= topY + 38);
-    const unique = [];
-    for (const anchor of topAnchors.sort((a, b) => a.x - b.x)) {
-      if (!unique.some(existing => existing.date === anchor.date && Math.abs(existing.x - anchor.x) < 3)) {
-        unique.push(anchor);
+    if (!anchors.length) return {
+      anchors: [],
+      diagnostics: {
+        candidateAnchorCount: 0, dateRowClusterCount: 0,
+        selectedAnchorCount: 0, selectedDistinctDateCount: 0,
+        selectedBaselineY: null, numericCoordinateCoverageCount: 0,
+        selectionMethod: 'no_date_anchors_found', diagnosticOnly: true
       }
+    };
+    // A page title often repeats only the current period above the actual
+    // table header. Select a same-baseline date row with multiple distinct
+    // periods, rather than blindly taking the smallest viewport Y coordinate.
+    const dateRows = [];
+    for (const anchor of [...anchors].sort((a, b) => a.y - b.y || a.x - b.x)) {
+      let row = dateRows.find(candidate => Math.abs(candidate.anchorY - anchor.y) <= 18);
+      if (!row) {
+        row = { anchorY: anchor.y, anchors: [] };
+        dateRows.push(row);
+      }
+      row.anchors.push(anchor);
+      row.anchorY = row.anchors.reduce((sum, item) => sum + item.y, 0) / row.anchors.length;
     }
-    return unique;
+    const uniqueDateAnchors = source => {
+      const unique = [];
+      for (const anchor of [...source].sort((a, b) => a.x - b.x)) {
+        if (!unique.some(existing => existing.date === anchor.date && Math.abs(existing.x - anchor.x) < 3)) {
+          unique.push(anchor);
+        }
+      }
+      return unique;
+    };
+    const numericXs = numericRows.flatMap(row => (row.numericItemCoordinates || []).map(coordinate =>
+      Number.isFinite(Number(coordinate.viewportX)) ? Number(coordinate.viewportX) : Number(coordinate.x)
+    )).filter(Number.isFinite);
+    const rankedRows = dateRows.map(row => {
+      const rowAnchors = uniqueDateAnchors(row.anchors);
+      const alignedDeltas = numericXs.map(numericX => Math.min(...rowAnchors.map(anchor =>
+        Math.abs(anchor.x - numericX)
+      ))).filter(delta => Number.isFinite(delta) && delta <= 48);
+      return {
+        anchors: rowAnchors,
+        baselineY: row.anchorY,
+        distinctDateCount: new Set(rowAnchors.map(anchor => anchor.date)).size,
+        numericCoordinateCoverageCount: alignedDeltas.length,
+        meanAlignedDeltaX: alignedDeltas.length
+          ? alignedDeltas.reduce((sum, delta) => sum + delta, 0) / alignedDeltas.length : Infinity
+      };
+    });
+    const multiPeriodRows = rankedRows.filter(row => row.distinctDateCount >= 2)
+      .sort((a, b) => b.distinctDateCount - a.distinctDateCount
+        || b.numericCoordinateCoverageCount - a.numericCoordinateCoverageCount
+        || a.meanAlignedDeltaX - b.meanAlignedDeltaX
+        || a.baselineY - b.baselineY);
+    let selectedAnchors = [];
+    let selectionMethod = 'legacy_single_top_row_fallback';
+    let selectedBaselineY = null;
+    let selectedDistinctDateCount = 0;
+    let numericCoordinateCoverageCount = 0;
+    if (multiPeriodRows.length) {
+      const selected = multiPeriodRows[0];
+      selectedAnchors = selected.anchors;
+      selectedBaselineY = selected.baselineY;
+      selectedDistinctDateCount = selected.distinctDateCount;
+      numericCoordinateCoverageCount = selected.numericCoordinateCoverageCount;
+      selectionMethod = 'same_baseline_multi_period_row_with_numeric_lane_coverage';
+    } else {
+      // Preserve the previous behavior for documents that expose only one
+      // usable period anchor; such a result remains explicitly diagnostic.
+      const topY = Math.min(...anchors.map(anchor => anchor.y));
+      selectedAnchors = uniqueDateAnchors(anchors.filter(anchor => anchor.y <= topY + 38));
+      selectedBaselineY = selectedAnchors.length
+        ? selectedAnchors.reduce((sum, anchor) => sum + anchor.y, 0) / selectedAnchors.length : null;
+      selectedDistinctDateCount = new Set(selectedAnchors.map(anchor => anchor.date)).size;
+      numericCoordinateCoverageCount = numericXs.filter(numericX => selectedAnchors.some(anchor =>
+        Math.abs(anchor.x - numericX) <= 48
+      )).length;
+    }
+    return {
+      anchors: selectedAnchors,
+      diagnostics: {
+        candidateAnchorCount: anchors.length,
+        dateRowClusterCount: dateRows.length,
+        selectedAnchorCount: selectedAnchors.length,
+        selectedDistinctDateCount,
+        selectedBaselineY,
+        numericCoordinateCoverageCount,
+        selectionMethod,
+        dateRowBaselineTolerance: 18,
+        numericHeaderAlignmentTolerance: 48,
+        diagnosticOnly: true
+      }
+    };
   };
   for (const type of ['financial_position', 'cash_flows']) {
     const sectionRows = coordinateRowDiagnostics.find(item => item.statementType === type);
     for (const pageNumber of (sectionRows?.detectedPages || [])) {
-      const anchors = periodHeaderAnchorsForPage(pageNumber);
       const rows = (sectionRows?.rows || []).filter(row => row.page === pageNumber && row.valueCount > 0);
+      const anchorSelection = periodHeaderAnchorsForPage(pageNumber, rows);
+      const anchors = anchorSelection.anchors;
       const mappedRows = rows.map(row => {
         const mappedValues = (row.numericItemCoordinates || []).map((coordinate, index) => {
           const numericX = Number.isFinite(Number(coordinate.viewportX))
@@ -6845,6 +6928,7 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
         page: pageNumber,
         pageGeometry: layoutPageMeta.get(pageNumber) || null,
         headerAnchors: anchors,
+        headerAnchorSelectionDiagnostics: anchorSelection.diagnostics,
         mappedRowCount: mappedRows.length,
         rows: mappedRows,
         interpretation: 'period header proximity in viewport coordinates; diagnostic evidence only, not verified column semantics',
@@ -7926,7 +8010,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.51-codal-viewport-geometry-correction',
+    version: 'v6.2.52-codal-period-header-row-selection',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
