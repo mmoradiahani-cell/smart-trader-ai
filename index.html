@@ -1,11 +1,11 @@
-              <!doctype html>
+               <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.30</title>
+  <title>Smart Trader AI v6.2.31</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.30 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.31 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6087,15 +6087,16 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.30-codal-statement-linkage-validation',
+    version: 'v6.2.31-codal-financial-notice-discovery',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
     safety: 'تمام خروجی‌ها تشخیصی‌اند؛ تا تطبیق ناشر، دوره، تاریخ انتشار، واحد و نسخه گزارش وارد امتیاز بنیادی یا رتبه‌بندی نمی‌شوند.',
     checks: {}
   };
-  let attachmentCandidate = null;
+  let monthlyAttachmentCandidate = null;
   let statementLinkNoticeCandidate = null;
+  let statementAttachmentCandidate = null;
   try {
     // A) Read a larger symbol-specific notice window and retain the publisher identity fields.
     let specificRows = [];
@@ -6107,9 +6108,11 @@ async function runCodalPilot() {
       const symbolLinkedOtherIssuers = specificRows.filter(row => codalPilotIsFooladSymbolLinked(row) && !codalPilotIsFooladIssuer(row));
       const ownMonthly = monthly.filter(codalPilotIsFooladIssuer).sort((a, b) => codalPilotDateSortKey(b).localeCompare(codalPilotDateSortKey(a)));
       const latestMonthlyInWindow = monthly.slice().sort((a, b) => codalPilotDateSortKey(b).localeCompare(codalPilotDateSortKey(a)))[0] || null;
-      attachmentCandidate = ownMonthly[0] || null;
-      statementLinkNoticeCandidate = exactIssuerRows.filter(row => /صورتهای مالی|صورت های مالی|صورت مالی/.test(normalizeFaText(row.title)))
-        .sort((a, b) => codalPilotDateSortKey(b).localeCompare(codalPilotDateSortKey(a)))[0] || null;
+      monthlyAttachmentCandidate = ownMonthly[0] || null;
+      const exactIssuerFinancialNotices = exactIssuerRows.filter(row => codalPilotClassifyStatementTitle(row.title) === 'financial_statement_candidate')
+        .sort((a, b) => codalPilotDateSortKey(b).localeCompare(codalPilotDateSortKey(a)));
+      statementLinkNoticeCandidate = exactIssuerFinancialNotices[0] || null;
+      statementAttachmentCandidate = statementLinkNoticeCandidate;
       report.checks.specificPreparedData = {
         transportOk: true,
         requestedTop: 500,
@@ -6120,6 +6123,9 @@ async function runCodalPilot() {
         latestMonthlyForFooladIssuer: ownMonthly[0] || null,
         latestMonthlyAnyIssuerInResponse: latestMonthlyInWindow,
         exactIssuerMatchedMonthlyCount: ownMonthly.length,
+        exactIssuerFinancialStatementNoticeCount: exactIssuerFinancialNotices.length,
+        recentExactIssuerFinancialStatementNotices: exactIssuerFinancialNotices.slice(0, 25),
+        financialNoticeDiscovery: statementLinkNoticeCandidate ? { status:'candidate_found', selected:statementLinkNoticeCandidate, note:'این اطلاعیه فقط نامزد است؛ هویت، پیوند محتوا و دوره/نوع باید جداگانه تأیید شوند.' } : { status:'no_candidate_in_window', note:'در پنجره فعلی ۵۰۰ رکوردی، اطلاعیه‌ای از ناشر دقیق با عنوان صورت مالی پیدا نشد؛ این به معنی نبودن آن در کل کدال نیست.' },
         symbolLinkedOtherIssuerSamples: symbolLinkedOtherIssuers.slice(0, 12),
         recentExactIssuerRecords: exactIssuerRows.slice().sort((a, b) => codalPilotDateSortKey(b).localeCompare(codalPilotDateSortKey(a))).slice(0, 20),
         warning: 'symbol=فولاد فقط رابطه اطلاعیه با نماد را نشان می‌دهد؛ نام خالی وضعیت ناشر را نامشخص می‌کند و هرگز با نماد جایگزین نمی‌شود. پنجره ۵۰۰ رکوردی الزاماً کل تاریخچه کدال نیست.'
@@ -6155,9 +6161,8 @@ async function runCodalPilot() {
           globalIsNewerThanSpecific: Boolean(globalLatest && (!specificLatest || codalPilotDateSortKey(globalLatest) > codalPilotDateSortKey(specificLatest)))
         }
       };
-      if (globalLatest && (!specificLatest || codalPilotDateSortKey(globalLatest) > codalPilotDateSortKey(specificLatest))) {
-        attachmentCandidate = globalLatest;
-      }
+      // Keep the monthly notice as a separate control; never substitute it for a financial-statement notice.
+      report.checks.globalPreparedData.monthlyNoticeIsNotFinancialStatementReference = true;
     } catch (error) {
       report.checks.globalPreparedData = { transportOk: false, error: error.message };
     }
@@ -6214,9 +6219,11 @@ async function runCodalPilot() {
     }
 
     // D) Attachment metadata and actual binary download using TracingNo + RowOrder.
+    const attachmentCandidate = statementAttachmentCandidate;
     const tracingNo = attachmentCandidate?.tracingNo || '';
     const mainTableRowID = attachmentCandidate?.mainTableRowID || '';
     report.checks.selectedNoticeForFileTest = attachmentCandidate ? {
+      purpose: 'financial_statement_notice_attachment_test',
       symbol: attachmentCandidate.symbol,
       issuerName: attachmentCandidate.issuerName,
       title: attachmentCandidate.title,
@@ -6226,8 +6233,9 @@ async function runCodalPilot() {
       hasExcel: attachmentCandidate.hasExcel,
       hasPdf: attachmentCandidate.hasPdf,
       exactIssuerMatch: codalPilotIsFooladIssuer(attachmentCandidate),
-      symbolLinkedToFoolad: codalPilotIsFooladSymbolLinked(attachmentCandidate)
-    } : null;
+      symbolLinkedToFoolad: codalPilotIsFooladSymbolLinked(attachmentCandidate),
+      monthlyControlNotice: monthlyAttachmentCandidate ? {title:monthlyAttachmentCandidate.title,tracingNo:monthlyAttachmentCandidate.tracingNo} : null
+    } : { status:'no_exact_issuer_financial_notice_in_window', monthlyControlNotice: monthlyAttachmentCandidate ? {title:monthlyAttachmentCandidate.title,tracingNo:monthlyAttachmentCandidate.tracingNo} : null };
 
     if (tracingNo) {
       try {
@@ -6328,7 +6336,10 @@ async function runCodalPilot() {
       statementRecordsReturned: statementEntries,
       exactFooladIssuerTitleMatchesInStatements: statementExactTitleMatches,
       statementIssuerAndPeriodVerified: 0,
-      statementIssuerAndPeriodVerificationMethod: 'پیوند فقط در برابر اطلاعیه‌ای از همان ناشر که عنوان آن صورت مالی است بررسی می‌شود؛ گزارش فعالیت ماهانه مبنای پیوند صورت مالی نیست. دوره، واحد، مستقل/تلفیقی، حسابرسی و اصلاحیه هنوز اعتبارسنجی نهایی نشده‌اند.',
+      statementIssuerAndPeriodVerificationMethod: 'اطلاعیه صورت مالی ناشر دقیق جدا از گزارش فعالیت ماهانه کشف می‌شود؛ پیوند TracingNo/MainTableRowID و پیوست همان اطلاعیه بررسی می‌شود. دوره، واحد، مستقل/تلفیقی، حسابرسی و اصلاحیه تا اعتبارسنجی محتوا تأییدشده نیستند.',
+      exactIssuerFinancialStatementNoticeCount: report.checks.specificPreparedData?.exactIssuerFinancialStatementNoticeCount ?? 0,
+      selectedFinancialNoticeForAttachmentTest: Boolean(statementAttachmentCandidate),
+      monthlyNoticeUsedAsFinancialReference: false,
       linkedStatementCandidates: report.checks.statementContent.reduce((n,row)=>n+(row.candidateForFurtherValidation||0),0),
       verifiedStatementCount: 0,
       validationPolicy: 'هیچ نامزد یا فایل پیوست بدون تکمیل تمام کنترل‌ها وارد تحلیل بنیادی نمی‌شود.',
@@ -6341,7 +6352,8 @@ async function runCodalPilot() {
     const globalDate = report.checks.globalPreparedData?.latestMonthlyForFooladIssuer;
     const exactCount = report.checks.specificPreparedData?.exactIssuerRecordCount ?? 0;
     const relatedCount = report.checks.specificPreparedData?.symbolLinkedOtherIssuerCount ?? 0;
-    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ اطلاعیه‌های مرتبط با نماد از ناشران دیگر: ${relatedCount}؛ پاسخ صورت مالی: ${statementTransport}/${selectors.length}؛ تطبیق عنوان در صورت‌های مالی: ${statementExactTitleMatches}؛ پیوست باینری: ${binaryOk}. هنوز هیچ داده بنیادی تأیید نشده است.`;
+    const financialNoticeCount = report.checks.specificPreparedData?.exactIssuerFinancialStatementNoticeCount ?? 0;
+    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ پاسخ مسیرهای محتوا: ${statementTransport}/${selectors.length}؛ پیوست باینریِ اطلاعیه صورت مالی: ${binaryOk}. هنوز هیچ داده بنیادی تأیید نشده است.`;
     report.summaryText = summaryText;
     output.textContent = JSON.stringify(report, null, 2);
     status.textContent = summaryText;
