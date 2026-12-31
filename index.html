@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.64</title>
+  <title>Smart Trader AI v6.2.65</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.64 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.65 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -7910,18 +7910,21 @@ function codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, document
 }
 
 function codalPilotScanOpeningScopeCaptions(scopeEvidenceSources = [], pageLimit = 5, layoutPages = []) {
-  // This is a title/caption candidate scan, not a decision about document scope.
-  // Raw PDF.js text order is checked first. If it misses, a second diagnostic
-  // pass reconstructs horizontal lines from viewport geometry without replacing
-  // or mutating the original extracted text.
+  // Diagnostic only: distinguish an explicit scope caption from a generic
+  // financial-statement title. Neither result verifies document scope.
   const definitions = [
     { scopeType: 'consolidated', phrase: 'صورت های مالی تلفیقی' },
     { scopeType: 'separate', phrase: 'صورت های مالی جداگانه' },
     { scopeType: 'separate', phrase: 'صورت های مالی منفرد' }
   ];
+  const captionDefinitions = [
+    { captionType: 'generic_financial_statement_title', phrase: 'صورت های مالی' },
+    { captionType: 'generic_financial_statement_title', phrase: 'صورت مالی' }
+  ];
   const scannedSources = (Array.isArray(scopeEvidenceSources) ? scopeEvidenceSources : [])
     .filter(source => Number(source.pageNumber || 0) > 0).slice(0, pageLimit);
   const candidates = [];
+  const financialStatementCaptionCandidates = [];
   const excludedMatches = [];
   let excludedMatchCount = 0;
   const pages = scannedSources.map(source => ({
@@ -7972,13 +7975,47 @@ function codalPilotScanOpeningScopeCaptions(scopeEvidenceSources = [], pageLimit
         if (!match[0].length) pattern.lastIndex += 1;
       }
     }
+
+    // A generic title such as «صورت‌های مالی میان‌دوره‌ای» identifies the
+    // document family, not whether the statements are separate or consolidated.
+    for (const definition of captionDefinitions) {
+      const basePattern = codalPilotFlexiblePdfRegex(definition.phrase);
+      if (!basePattern) continue;
+      const pattern = new RegExp(basePattern.source, 'giu');
+      let match;
+      while ((match = pattern.exec(pageText))) {
+        const openingCaptionPosition = pageNumber <= 2 && match.index <= 1600;
+        if (openingCaptionPosition) {
+          const start = Math.max(0, match.index - 180);
+          const end = Math.min(pageText.length, match.index + match[0].length + 320);
+          financialStatementCaptionCandidates.push({
+            captionType: definition.captionType,
+            phrase: definition.phrase,
+            pageNumber,
+            pageCharacterOffset: match.index,
+            sourceMethod,
+            snippet: pageText.slice(start, end).replace(/\s+/g, ' ').trim(),
+            scopeType: 'not_determined_by_generic_caption',
+            scopeVerified: false,
+            diagnosticOnly: true
+          });
+        }
+        if (!match[0].length) pattern.lastIndex += 1;
+      }
+    }
   };
 
   for (const source of scannedSources) scanSource(source, 'pdfjs_raw_extraction_order');
 
+  let geometryReconstructionAttempted = false;
+  let geometryReconstructionSucceeded = false;
   let geometryPagesScanned = 0;
-  let geometryFallbackUsed = false;
+  let geometryPagesWithText = 0;
+  let geometryFallbackUsed = false; // Legacy field: true only when geometry yields a scope candidate.
+  let geometryCandidateCount = 0;
+  const geometryPageDiagnostics = [];
   if (!candidates.length && Array.isArray(layoutPages) && layoutPages.length) {
+    geometryReconstructionAttempted = true;
     const layoutByPage = new Map(layoutPages.map(page => [Number(page.page), page]));
     for (const source of scannedSources) {
       const pageNumber = Number(source.pageNumber || 0);
@@ -7990,6 +8027,8 @@ function codalPilotScanOpeningScopeCaptions(scopeEvidenceSources = [], pageLimit
           && Number.isFinite(Number(item.viewportCenterY)));
       if (!items.length) continue;
       geometryPagesScanned++;
+      const beforeScopeCandidates = candidates.length;
+      const beforeCaptionCandidates = financialStatementCaptionCandidates.length;
       const rows = [];
       for (const item of items) {
         let row = rows.find(candidate => Math.abs(candidate.y - Number(item.viewportCenterY)) <= 3.5);
@@ -8005,21 +8044,43 @@ function codalPilotScanOpeningScopeCaptions(scopeEvidenceSources = [], pageLimit
           .filter(Boolean).join(' '))
         .filter(Boolean).join('\n');
       if (reconstructedText) {
+        geometryPagesWithText++;
+        geometryReconstructionSucceeded = true;
         scanSource({ pageNumber, text: reconstructedText }, 'viewport_geometry_rtl_line_reconstruction');
-        if (candidates.length) geometryFallbackUsed = true;
       }
+      geometryPageDiagnostics.push({
+        pageNumber,
+        positionedItemCount: items.length,
+        reconstructedRowCount: rows.length,
+        reconstructedTextLength: reconstructedText.length,
+        scopeCandidateCount: candidates.length - beforeScopeCandidates,
+        genericCaptionCandidateCount: financialStatementCaptionCandidates.length - beforeCaptionCandidates,
+        reconstructedPreview: reconstructedText.slice(0, 1400),
+        diagnosticOnly: true
+      });
     }
+    geometryCandidateCount = candidates.filter(item =>
+      item.sourceMethod === 'viewport_geometry_rtl_line_reconstruction'
+    ).length;
+    geometryFallbackUsed = geometryCandidateCount > 0;
   }
 
   return {
     pagesScanned: scannedSources.length,
     pageLimit,
     rawExtractionCandidateCount: candidates.filter(item => item.sourceMethod === 'pdfjs_raw_extraction_order').length,
+    geometryReconstructionAttempted,
+    geometryReconstructionSucceeded,
     geometryFallbackUsed,
+    geometryCandidateCount,
     geometryPagesScanned,
+    geometryPagesWithText,
     geometryReconstructionMethod: 'cluster_by_viewport_center_y_then_sort_items_right_to_left_by_viewport_center_x',
+    geometryPageDiagnostics,
     candidateCount: candidates.length,
     candidates,
+    financialStatementCaptionCandidateCount: financialStatementCaptionCandidates.length,
+    financialStatementCaptionCandidates: financialStatementCaptionCandidates.slice(0, 12),
     excludedMatchCount,
     excludedMatches,
     pages,
@@ -8028,7 +8089,7 @@ function codalPilotScanOpeningScopeCaptions(scopeEvidenceSources = [], pageLimit
       : 'no_explicit_opening_scope_caption_found_manual_review',
     scopeVerified: false,
     diagnosticOnly: true,
-    note: 'بازسازی هندسی فقط مسیر تشخیصی دوم برای ترتیب متن است؛ هیچ عبارت استخراج‌شده‌ای به‌تنهایی دامنه سند را تأیید نمی‌کند.'
+    note: 'بازسازی هندسی در این گزارش با attempted/succeeded/pagesWithText جداگانه ثبت می‌شود؛ عنوان عمومی صورت مالی دامنه مستقل/تلفیقی را تعیین نمی‌کند و هیچ نامزدی به‌تنهایی دامنه سند را تأیید نمی‌کند.'
   };
 }
 
@@ -8563,7 +8624,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.64-codal-geometry-reconstructed-scope-caption-diagnostics',
+    version: 'v6.2.65-codal-geometry-execution-and-generic-caption-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
