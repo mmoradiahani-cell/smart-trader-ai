@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.42</title>
+  <title>Smart Trader AI v6.2.43</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.42 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.43 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6433,6 +6433,85 @@ function codalPilotExtractStatementNumericRows(text, expectedNotice, documentRol
   };
 }
 
+function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statementStructure, expectedNotice) {
+  // Diagnostic-only, page-scoped extraction candidates for the three statements
+  // other than the income statement. These candidates are deliberately NOT
+  // merged into the legacy P&L rows or arithmetic checks.
+  const configs = {
+    financial_position: [
+      ['totalAssets', 'جمع دارایی ها', ['جمع دارایی ها', 'جمع دارایی‌ها']],
+      ['totalLiabilities', 'جمع بدهی ها', ['جمع بدهی ها', 'جمع بدهی‌ها']],
+      ['totalEquity', 'جمع حقوق مالکانه', ['جمع حقوق مالکانه']],
+      ['inventory', 'موجودی مواد و کالا', ['موجودی مواد و کالا']],
+      ['tradeReceivables', 'دریافتنی های تجاری', ['دریافتنی های تجاری', 'دریافتنی‌های تجاری']],
+      ['cash', 'موجودی نقد', ['موجودی نقد']],
+      ['financialFacilities', 'تسهیلات مالی', ['تسهیلات مالی']]
+    ],
+    equity_changes: [
+      ['netProfit', 'سود خالص دوره', ['سود خالص دوره']],
+      ['approvedDividend', 'سود سهام مصوب', ['سود سهام مصوب']],
+      ['treasurySharesPurchase', 'خرید سهام خزانه', ['خرید سهام خزانه']],
+      ['treasurySharesSale', 'فروش سهام خزانه', ['فروش سهام خزانه']],
+      ['totalEquity', 'جمع حقوق مالکانه', ['جمع حقوق مالکانه']],
+      ['otherEquityChanges', 'سایر تغییرات در حقوق مالکانه', ['سایر تغییرات در حقوق مالکانه']]
+    ],
+    cash_flows: [
+      ['operatingCashFlow', 'خالص وجه نقد حاصل از فعالیت های عملیاتی', ['خالص وجه نقد حاصل از فعالیت های عملیاتی', 'وجوه نقد حاصل از فعالیت های عملیاتی', 'جریان نقدی حاصل از فعالیت های عملیاتی']],
+      ['investingCashFlow', 'خالص وجه نقد حاصل از فعالیت های سرمایه گذاری', ['خالص وجه نقد حاصل از فعالیت های سرمایه گذاری', 'وجوه نقد حاصل از فعالیت های سرمایه گذاری', 'جریان نقدی حاصل از فعالیت های سرمایه گذاری']],
+      ['financingCashFlow', 'خالص وجه نقد حاصل از فعالیت های تامین مالی', ['خالص وجه نقد حاصل از فعالیت های تامین مالی', 'وجوه نقد حاصل از فعالیت های تامین مالی', 'جریان نقدی حاصل از فعالیت های تامین مالی']],
+      ['netCashChange', 'خالص افزایش یا کاهش وجه نقد', ['خالص افزایش یا کاهش وجه نقد', 'خالص افزایش کاهش وجه نقد']],
+      ['openingCash', 'وجه نقد ابتدای دوره', ['وجه نقد و معادل وجه نقد در ابتدای دوره', 'مانده وجه نقد در ابتدای دوره']],
+      ['closingCash', 'وجه نقد پایان دوره', ['وجه نقد و معادل وجه نقد در پایان دوره', 'مانده وجه نقد در پایان دوره']]
+    ]
+  };
+  const sections = statementStructure?.sections || [];
+  const pageMap = new Map((pageTexts || []).map((value, index) => [index + 1, codalPilotNormalizeDigits(codalPilotNormalizePdfText(value || ''))]));
+  const results = [];
+  for (const type of Object.keys(configs)) {
+    const section = sections.find(item => item.key === type);
+    const pages = section?.detectedPages || [];
+    const candidates = [];
+    for (const pageNumber of pages) {
+      const pageText = pageMap.get(pageNumber) || '';
+      for (const [key, label, aliases] of configs[type]) {
+        for (const alias of aliases) {
+          const re = codalPilotFlexiblePdfRegex(alias);
+          if (!re) continue;
+          const match = re.exec(pageText);
+          if (!match) continue;
+          const after = pageText.slice(match.index + match[0].length, match.index + match[0].length + 360);
+          const amounts = codalPilotParseGroupedFinancialAmounts(after, 4);
+          if (!amounts.length) continue;
+          const before = pageText.slice(Math.max(0, match.index - 1800), match.index);
+          const dates = codalPilotExtractPeriodDates(pageText);
+          const expected = codalPilotExtractPeriodDates(expectedNotice?.title || '')[0] || null;
+          const expectedKey = String(expected || '').replace(/\D/g, '');
+          const currentFound = Boolean(expectedKey && dates.some(date => date.replace(/\D/g, '') === expectedKey));
+          candidates.push({
+            key, label, page: pageNumber, sourceOffsetWithinPage: match.index,
+            rawValues: amounts.map(item => item.raw), values: amounts.map(item => item.value),
+            unitClueNearRow: codalPilotFindNearbyFinancialUnit(before),
+            periodDatesOnPage: dates, expectedCurrentPeriodFoundOnPage: currentFound,
+            evidence: pageText.slice(Math.max(0, match.index - 80), Math.min(pageText.length, match.index + 240)).replace(/\s+/g, ' ').trim()
+          });
+          break;
+        }
+      }
+    }
+    results.push({
+      statementType: type, detectedPages: pages, candidateRowCount: candidates.length,
+      candidates, diagnosticOnly: true,
+      status: candidates.length ? 'page_scoped_numeric_candidates_manual_validation_required' : 'no_page_scoped_numeric_candidates_found'
+    });
+  }
+  return {
+    applicable: true, statements: results,
+    totalCandidateRows: results.reduce((sum, item) => sum + item.candidateRowCount, 0),
+    scoringEligible: false,
+    limitation: 'این خروجی فقط نامزدهای عددی هم‌صفحه با ساختار تشخیص‌داده‌شده است؛ ترتیب ستون‌ها، دوره هر مقدار، واحد جدول و جمع‌های حسابداری هنوز تأیید نشده‌اند و هیچ مقداری به استخراج سود و زیان یا امتیاز بنیادی اضافه نمی‌شود.'
+  };
+}
+
 function codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, documentRole) {
   const expectedTypes = [
     {
@@ -6891,6 +6970,7 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = []) {
     && identityAndPeriodSupported && unitSupported && enoughLineItems;
   const numericalExtraction = codalPilotExtractStatementNumericRows(normalizedText, expectedNotice, documentRole);
   const statementStructure = codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, documentRole);
+  const supplementaryStatementDiagnostics = codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statementStructure, expectedNotice);
 
   return {
     documentRole,
@@ -6913,6 +6993,7 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = []) {
     financialLineItemEvidenceCount: financialLineItemEvidence.length,
     financialLineItemEvidence,
     numericalExtraction,
+    supplementaryStatementDiagnostics,
     contentCluesConsistent: Boolean(contentCluesConsistent),
     supplementaryContentCluesConsistent: Boolean(supplementaryContentCluesConsistent),
     contentValidationStatus: contentCluesConsistent
@@ -7056,7 +7137,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.42-codal-attachment-linkage-diagnostic',
+    version: 'v6.2.43-codal-page-scoped-numeric-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
