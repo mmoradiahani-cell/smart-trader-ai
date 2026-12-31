@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.44</title>
+  <title>Smart Trader AI v6.2.45</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.44 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.45 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6433,10 +6433,10 @@ function codalPilotExtractStatementNumericRows(text, expectedNotice, documentRol
   };
 }
 
-function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statementStructure, expectedNotice) {
-  // Diagnostic-only, page-scoped extraction candidates for the three statements
-  // other than the income statement. These candidates are deliberately NOT
-  // merged into the legacy P&L rows or arithmetic checks.
+function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statementStructure, expectedNotice, layoutPages = []) {
+  // Diagnostic-only extraction from PDF.js positioned text items. A candidate is
+  // accepted only when its label and numeric tokens occur on the same visual row.
+  // This avoids the previous character-window heuristic crossing adjacent rows.
   const configs = {
     financial_position: [
       ['totalAssets', 'جمع دارایی ها', ['جمع دارایی ها', 'جمع دارایی‌ها']],
@@ -6466,67 +6466,68 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
   };
   const sections = statementStructure?.sections || [];
   const pageMap = new Map((pageTexts || []).map((value, index) => [index + 1, codalPilotNormalizeDigits(codalPilotNormalizePdfText(value || ''))]));
+  const layoutMap = new Map((layoutPages || []).map(item => [item.page, item.lines || []]));
   const results = [];
+  const expected = codalPilotExtractPeriodDates(expectedNotice?.title || '')[0] || null;
+  const expectedKey = String(expected || '').replace(/\D/g, '');
   for (const type of Object.keys(configs)) {
     const section = sections.find(item => item.key === type);
     const pages = section?.detectedPages || [];
     const candidates = [];
     for (const pageNumber of pages) {
       const pageText = pageMap.get(pageNumber) || '';
+      const lines = layoutMap.get(pageNumber) || [];
+      const dates = codalPilotExtractPeriodDates(pageText);
+      const currentFound = Boolean(expectedKey && dates.some(date => date.replace(/\D/g, '') === expectedKey));
       for (const [key, label, aliases] of configs[type]) {
-        for (const alias of aliases) {
-          const re = codalPilotFlexiblePdfRegex(alias);
-          if (!re) continue;
-          const match = re.exec(pageText);
-          if (!match) continue;
-          // Bound each candidate to its own row: stop before the next known label,
-          // rather than reading a fixed 360-character window across adjacent rows.
-          const allAliases = Object.values(configs).flat(2);
-          let rowEnd = Math.min(pageText.length, match.index + match[0].length + 220);
-          for (const nextAlias of allAliases) {
-            const nextRe = codalPilotFlexiblePdfRegex(nextAlias);
-            if (!nextRe) continue;
-            const searchStart = match.index + match[0].length + 1;
-            const nextMatch = nextRe.exec(pageText.slice(searchStart));
-            const nextIndex = nextMatch ? searchStart + nextMatch.index : -1;
-            if (nextIndex >= 0 && nextIndex < rowEnd) rowEnd = nextIndex;
-          }
-          const after = pageText.slice(match.index + match[0].length, rowEnd);
-          const amounts = codalPilotParseGroupedFinancialAmounts(after, 4);
-          if (!amounts.length) continue;
-          const lineStart = pageText.lastIndexOf('\n', match.index) + 1;
-          const before = pageText.slice(Math.max(0, lineStart - 500), match.index);
-          const dates = codalPilotExtractPeriodDates(pageText);
-          const expected = codalPilotExtractPeriodDates(expectedNotice?.title || '')[0] || null;
-          const expectedKey = String(expected || '').replace(/\D/g, '');
-          const currentFound = Boolean(expectedKey && dates.some(date => date.replace(/\D/g, '') === expectedKey));
-          const rowEvidence = pageText.slice(lineStart, rowEnd).replace(/\s+/g, ' ').trim();
-          candidates.push({
-            key, label, page: pageNumber, sourceOffsetWithinPage: match.index,
-            rawValues: amounts.map(item => item.raw), values: amounts.map(item => item.value),
-            valueCount: amounts.length,
-            unitClueNearRow: codalPilotFindNearbyFinancialUnit(before + ' ' + rowEvidence),
-            periodDatesOnPage: dates, expectedCurrentPeriodFoundOnPage: currentFound,
-            columnRole: 'unresolved_from_text_extraction',
-            periodRole: type === 'financial_position' ? 'snapshot_columns_unresolved' : 'movement_or_balance_columns_unresolved',
-            rowBoundaryMethod: 'next_known_statement_label_or_220_character_cap',
-            rowEvidence
+        let selected = null;
+        for (const line of lines) {
+          const lineText = codalPilotNormalizeDigits(codalPilotNormalizePdfText(line.text || ''));
+          const compactLine = codalPilotCompactPdfText(lineText);
+          const matchedAlias = aliases.find(alias => {
+            const re = codalPilotFlexiblePdfRegex(alias);
+            return re && re.test(lineText);
           });
+          if (!matchedAlias) continue;
+          const amounts = codalPilotParseGroupedFinancialAmounts(lineText, 6);
+          if (!amounts.length) continue;
+          // Values are taken only from the same coordinate-derived visual row.
+          selected = { line, lineText, amounts, matchedAlias };
           break;
         }
+        if (!selected) continue;
+        const rowUnit = codalPilotFindNearbyFinancialUnit(selected.lineText);
+        candidates.push({
+          key, label, page: pageNumber,
+          sourceY: selected.line.y,
+          rawValues: selected.amounts.map(item => item.raw),
+          values: selected.amounts.map(item => item.value),
+          valueCount: selected.amounts.length,
+          matchedAlias: selected.matchedAlias,
+          unitClueNearRow: rowUnit,
+          periodDatesOnPage: dates,
+          expectedCurrentPeriodFoundOnPage: currentFound,
+          columnRole: 'unresolved_visual_columns',
+          periodRole: type === 'financial_position' ? 'snapshot_columns_unresolved' : 'movement_or_balance_columns_unresolved',
+          rowBoundaryMethod: 'pdfjs_transform_y_visual_row_grouping',
+          rowEvidence: selected.lineText.slice(0, 700),
+          horizontalBounds: selected.line.bounds || null,
+          diagnosticOnly: true
+        });
       }
     }
     results.push({
-      statementType: type, detectedPages: pages, candidateRowCount: candidates.length,
-      candidates, diagnosticOnly: true,
-      status: candidates.length ? 'page_scoped_numeric_candidates_manual_validation_required' : 'no_page_scoped_numeric_candidates_found'
+      statementType: type, detectedPages: pages,
+      candidateRowCount: candidates.length, candidates, diagnosticOnly: true,
+      status: candidates.length ? 'visual_row_numeric_candidates_manual_validation_required' : 'no_same_visual_row_numeric_candidates_found'
     });
   }
   return {
     applicable: true, statements: results,
     totalCandidateRows: results.reduce((sum, item) => sum + item.candidateRowCount, 0),
     scoringEligible: false,
-    limitation: 'این خروجی فقط نامزدهای عددی محدودشده به ردیف است؛ مرز ردیف با برچسب بعدی شناخته‌شده یا سقف ۲۲۰ نویسه تعیین می‌شود. ترتیب ستون‌ها و دوره هر مقدار همچنان از متن استخراج‌شده قابل تأیید قطعی نیست؛ واحد فقط قرینه است و کنترل‌های حسابداری مستقل انجام نشده‌اند. هیچ مقداری به استخراج سود و زیان یا امتیاز بنیادی اضافه نمی‌شود.'
+    extractionMethod: 'PDF.js text-item transform coordinates; y-based visual row grouping; label and values must share one visual row',
+    limitation: 'گروه‌بندی بصری ردیف‌ها از مختصات PDF.js انجام می‌شود، اما نگاشت افقی ستون‌ها به دوره جاری/مقایسه‌ای یا نوع تغییر هنوز قطعی نیست. راست‌به‌چپ بودن، سلول‌های چندخطی، ارقام شکسته و ردیف‌های ادغام‌شده می‌توانند ابهام ایجاد کنند. تا کنترل ستون‌ها، واحد، دوره، تطبیق حسابداری و اصلاحیه، هیچ مقدار تأییدشده یا قابل ورود به امتیاز بنیادی نیست.'
   };
 }
 
@@ -6903,7 +6904,7 @@ function codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, document
   };
 }
 
-function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = []) {
+function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], layoutPages = []) {
   const raw = String(text || '');
   const normalizedText = codalPilotNormalizeDigits(codalPilotNormalizePdfText(raw));
   const compactText = codalPilotCompactPdfText(raw);
@@ -6988,7 +6989,7 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = []) {
     && identityAndPeriodSupported && unitSupported && enoughLineItems;
   const numericalExtraction = codalPilotExtractStatementNumericRows(normalizedText, expectedNotice, documentRole);
   const statementStructure = codalPilotAnalyzeStatementStructure(pageTexts, expectedNotice, documentRole);
-  const supplementaryStatementDiagnostics = codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statementStructure, expectedNotice);
+  const supplementaryStatementDiagnostics = codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statementStructure, expectedNotice, layoutPages);
 
   return {
     documentRole,
@@ -7035,12 +7036,35 @@ async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
     const textParts = [];
     const pageTextRanges = [];
     const normalizedPageTexts = [];
+    const layoutPages = [];
     let runningTextOffset = 0;
     let extractedPageCount = 0;
     for (let pageNumber = 1; pageNumber <= maxPages; pageNumber++) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
-      const pageText = content.items.map(item => item && typeof item.str === 'string' ? item.str : '').filter(Boolean).join(' ');
+      const pageItems = content.items.filter(item => item && typeof item.str === 'string' && item.str.trim());
+      const pageText = pageItems.map(item => item.str).join(' ');
+      const positioned = pageItems.map(item => ({
+        text: item.str,
+        x: Number(item.transform?.[4] || 0),
+        y: Number(item.transform?.[5] || 0),
+        width: Number(item.width || 0),
+        height: Number(item.height || item.transform?.[3] || 0)
+      })).filter(item => Number.isFinite(item.x) && Number.isFinite(item.y));
+      const visualRows = [];
+      for (const item of positioned) {
+        let row = visualRows.find(candidate => Math.abs(candidate.y - item.y) <= 3.2);
+        if (!row) { row = { y: item.y, items: [] }; visualRows.push(row); }
+        row.items.push(item);
+        row.y = row.items.reduce((sum, part) => sum + part.y, 0) / row.items.length;
+      }
+      const lines = visualRows.map(row => {
+        row.items.sort((a, b) => a.x - b.x);
+        const left = Math.min(...row.items.map(item => item.x));
+        const right = Math.max(...row.items.map(item => item.x + item.width));
+        return { y: row.y, text: row.items.map(item => item.text).join(' '), bounds: { left, right }, itemCount: row.items.length };
+      }).sort((a, b) => b.y - a.y);
+      layoutPages.push({ page: pageNumber, lines });
       const normalizedPageText = codalPilotNormalizeDigits(codalPilotNormalizePdfText(pageText));
       pageTextRanges.push({ page: pageNumber, start: runningTextOffset, end: runningTextOffset + normalizedPageText.length });
       normalizedPageTexts.push(normalizedPageText);
@@ -7052,7 +7076,7 @@ async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
     }
     const allText = textParts.join('\n');
     const normalizedAllText = textParts.map(pageText => codalPilotNormalizeDigits(codalPilotNormalizePdfText(pageText))).join('\n');
-    const evidence = codalPilotPdfEvidence(normalizedAllText, selectedNotice, fileMeta.fileName || '', normalizedPageTexts);
+    const evidence = codalPilotPdfEvidence(normalizedAllText, selectedNotice, fileMeta.fileName || '', normalizedPageTexts, layoutPages);
     if (evidence?.numericalExtraction?.rows?.length) {
       for (const row of evidence.numericalExtraction.rows) {
         const sourcePage = pageTextRanges.find(range => row.sourceOffset >= range.start && row.sourceOffset <= range.end);
@@ -7155,7 +7179,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.44-codal-row-bounded-diagnostics',
+    version: 'v6.2.45-codal-visual-row-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
