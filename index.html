@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.48</title>
+  <title>Smart Trader AI v6.2.49</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.48 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.49 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6498,13 +6498,17 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
     const hasCurrent = compact.includes('جاری') && !hasNonCurrent;
     const combinedEquityLiability = hasEquity && compact.includes('بدهی');
     if (key === 'totalAssets' && hasAssetTotal && (hasCurrent || hasNonCurrent)) return false;
-    if (key === 'totalLiabilities' && hasLiabilityTotal && (hasCurrent || hasNonCurrent || combinedEquityLiability)) return false;
+    // The combined "total equity and liabilities" row may be emitted in RTL
+    // order, so it can contain both equity and debt without the compact token
+    // sequence "جمع بدهی". Never classify that combined row as total liabilities.
+    if (key === 'totalLiabilities' && combinedEquityLiability) return false;
+    if (key === 'totalLiabilities' && hasLiabilityTotal && (hasCurrent || hasNonCurrent)) return false;
     if (key === 'totalEquity' && combinedEquityLiability) return false;
     if (key === 'currentAssets' && !(hasAssetTotal && hasCurrent)) return false;
     if (key === 'nonCurrentAssets' && !(hasAssetTotal && hasNonCurrent)) return false;
     if (key === 'currentLiabilities' && !(hasLiabilityTotal && hasCurrent)) return false;
     if (key === 'nonCurrentLiabilities' && !(hasLiabilityTotal && hasNonCurrent)) return false;
-    if (key === 'equityAndLiabilities' && !(hasEquity && hasLiabilityTotal)) return false;
+    if (key === 'equityAndLiabilities' && !combinedEquityLiability) return false;
     return true;
   };
   const aliasMatchesText = (type, key, aliases, value) => {
@@ -6520,6 +6524,23 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
         .filter(token => token.length >= 2 && !['های', 'وجه', 'حاصل', 'فعالیت'].includes(token));
       return tokens.length >= 2 && tokens.every(token => compactValue.includes(token));
     }) || null;
+  };
+  const cashFlowSemanticGuard = (key, value) => {
+    if (key !== 'financingCashFlow') return { allowed: true, reason: 'not_financing_row' };
+    const compact = codalPilotCompactPdfText(codalPilotNormalizeDigits(codalPilotNormalizePdfText(value || '')));
+    const hasFinancingContext = compact.includes('تامینمالی') || compact.includes('تامينمالي');
+    const beforeFinancingSubtotal = hasFinancingContext
+      && compact.includes('قبل')
+      && compact.includes('فعالیت')
+      && (compact.includes('جریانخالص') || compact.includes('ورودنقد') || compact.includes('خروجنقد'));
+    if (beforeFinancingSubtotal) {
+      return {
+        allowed: false,
+        reason: 'rejected_interim_cash_flow_before_financing_activity',
+        evidence: String(value || '').slice(0, 320)
+      };
+    }
+    return { allowed: true, reason: 'no_explicit_before_financing_subtotal_marker' };
   };
   const amountsFromVisualLine = line => {
     const coordinateItems = (line?.items || [])
@@ -6544,6 +6565,7 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
     const section = sections.find(item => item.key === type);
     const pages = section?.detectedPages || [];
     const candidates = [];
+    const rejectedSemanticRows = [];
     for (const pageNumber of pages) {
       const pageText = pageMap.get(pageNumber) || '';
       const lines = layoutMap.get(pageNumber) || [];
@@ -6554,11 +6576,23 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
         for (const line of lines) {
           const lineText = codalPilotNormalizeDigits(codalPilotNormalizePdfText(line.text || ''));
           const compactLine = codalPilotCompactPdfText(lineText);
+          const semanticGuard = cashFlowSemanticGuard(key, lineText);
+          if (!semanticGuard.allowed) {
+            rejectedSemanticRows.push({
+              key, page: pageNumber, sourceY: line.y,
+              reason: semanticGuard.reason,
+              evidence: semanticGuard.evidence,
+              diagnosticOnly: true
+            });
+            continue;
+          }
           const matchedAlias = aliasMatchesText(type, key, aliases, lineText);
           if (!matchedAlias) continue;
           const amounts = amountsFromVisualLine(line);
           if (!amounts.length) continue;
           // Values are taken only from the same coordinate-derived visual row.
+          // Exclude the explicit before-financing subtotal so the actual
+          // financing-activity row can be considered next.
           selected = { line, lineText, amounts, matchedAlias };
           break;
         }
@@ -6585,7 +6619,13 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
     }
     results.push({
       statementType: type, detectedPages: pages,
-      candidateRowCount: candidates.length, candidates, diagnosticOnly: true,
+      candidateRowCount: candidates.length, candidates,
+      selectionDiagnostics: {
+        rejectedSemanticRows: rejectedSemanticRows.slice(0, 30),
+        rejectedSemanticRowCount: rejectedSemanticRows.length,
+        diagnosticOnly: true
+      },
+      diagnosticOnly: true,
       status: candidates.length ? 'visual_row_numeric_candidates_manual_validation_required' : 'no_same_visual_row_numeric_candidates_found'
     });
   }
@@ -6637,7 +6677,12 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
         x: Number(item.x),
         y: Number(item.y),
         width: Number(item.width),
-        height: Number(item.height)
+        height: Number(item.height),
+        viewportBounds: item.viewportBounds || null,
+        viewportCenterX: Number(item.viewportCenterX),
+        viewportCenterY: Number(item.viewportCenterY),
+        viewportX: Number(item.viewportX),
+        viewportY: Number(item.viewportY)
       })).filter(item => item.text.trim() && Number.isFinite(item.x) && Number.isFinite(item.y)));
       items.sort((a, b) => b.y - a.y || a.x - b.x);
       const clusters = [];
@@ -6690,7 +6735,18 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
           rawValues: dedupedAmounts.map(item => item.raw),
           values: dedupedAmounts.map(item => item.value),
           valueCount: dedupedAmounts.length,
-          numericItemCoordinates: dedupedAmounts.map(item => ({ x: item.x, y: item.y })),
+          numericItemCoordinates: dedupedAmounts.map(item => {
+            const sourceItem = cluster.items.find(candidate =>
+              candidate.x === item.x && candidate.y === item.y && candidate.text === item.sourceText
+            );
+            return {
+              x: item.x, y: item.y,
+              viewportX: Number.isFinite(sourceItem?.viewportX) ? sourceItem.viewportX : null,
+              viewportY: Number.isFinite(sourceItem?.viewportY) ? sourceItem.viewportY : null,
+              viewportCenterX: Number.isFinite(sourceItem?.viewportCenterX) ? sourceItem.viewportCenterX : null,
+              viewportCenterY: Number.isFinite(sourceItem?.viewportCenterY) ? sourceItem.viewportCenterY : null
+            };
+          }),
           itemCount: cluster.items.length,
           rowStatus: dedupedAmounts.length ? 'numeric_row_candidate_manual_validation_required' : 'label_or_section_header_no_numeric_value',
           rowText: rowText.slice(0, 900),
@@ -6711,6 +6767,142 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
       diagnosticOnly: true
     });
   }
+  // Geometric mapping from statement date headers to numeric x-lanes.
+  // This is evidence only: no candidate values are rewritten or auto-verified.
+  const periodColumnMappingDiagnostics = [];
+  const layoutPageMeta = new Map((layoutPages || []).map(item => [item.page, item.pageGeometry || null]));
+  const periodHeaderAnchorsForPage = pageNumber => {
+    const lines = layoutMap.get(pageNumber) || [];
+    const anchors = [];
+    for (const line of lines) {
+      for (const item of (line.items || [])) {
+        const dates = codalPilotExtractPeriodDates(item.text || '');
+        if (!dates.length) continue;
+        const x = Number.isFinite(Number(item.viewportX)) ? Number(item.viewportX) : Number(item.x);
+        const y = Number.isFinite(Number(item.viewportY)) ? Number(item.viewportY) : Number(item.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        for (const date of dates) anchors.push({
+          date, x, y, rawX: Number(item.x), rawY: Number(item.y),
+          text: String(item.text || '').slice(0, 180)
+        });
+      }
+    }
+    if (!anchors.length) return [];
+    const topY = Math.min(...anchors.map(anchor => anchor.y));
+    const topAnchors = anchors.filter(anchor => anchor.y <= topY + 38);
+    const unique = [];
+    for (const anchor of topAnchors.sort((a, b) => a.x - b.x)) {
+      if (!unique.some(existing => existing.date === anchor.date && Math.abs(existing.x - anchor.x) < 3)) {
+        unique.push(anchor);
+      }
+    }
+    return unique;
+  };
+  for (const type of ['financial_position', 'cash_flows']) {
+    const sectionRows = coordinateRowDiagnostics.find(item => item.statementType === type);
+    for (const pageNumber of (sectionRows?.detectedPages || [])) {
+      const anchors = periodHeaderAnchorsForPage(pageNumber);
+      const rows = (sectionRows?.rows || []).filter(row => row.page === pageNumber && row.valueCount > 0);
+      const mappedRows = rows.map(row => {
+        const mappedValues = (row.numericItemCoordinates || []).map((coordinate, index) => {
+          const numericX = Number.isFinite(Number(coordinate.viewportX))
+            ? Number(coordinate.viewportX) : Number(coordinate.x);
+          const ranked = anchors.map(anchor => ({
+            ...anchor, deltaX: Math.abs(anchor.x - numericX)
+          })).sort((a, b) => a.deltaX - b.deltaX);
+          const nearest = ranked[0] || null;
+          const second = ranked[1] || null;
+          const gap = nearest && second ? second.deltaX - nearest.deltaX : null;
+          const aligned = Boolean(nearest && nearest.deltaX <= 48 && (gap === null || gap >= 8));
+          const current = aligned && expectedKey
+            ? String(nearest.date).replace(/\D/g, '') === expectedKey : false;
+          return {
+            rawValue: row.rawValues[index] ?? null,
+            value: row.values[index] ?? null,
+            rawX: coordinate.x,
+            viewportX: numericX,
+            matchedPeriodDate: aligned ? nearest.date : null,
+            periodRoleCandidate: aligned ? (current ? 'current_period_candidate' : 'comparative_period_candidate') : 'unmapped_or_ambiguous',
+            nearestHeaderDeltaX: nearest?.deltaX ?? null,
+            competingHeaderDeltaX: second?.deltaX ?? null,
+            geometryOnly: true,
+            mappingVerified: false
+          };
+        });
+        return {
+          keyCandidates: row.matchedKeys || [],
+          labelCandidates: row.matchedLabels || [],
+          sourceY: row.sourceYMin,
+          values: mappedValues,
+          rowMappingStatus: mappedValues.length && mappedValues.every(item => item.periodRoleCandidate !== 'unmapped_or_ambiguous')
+            ? 'all_numeric_items_geometrically_aligned_unverified'
+            : 'one_or_more_numeric_items_unmapped_or_ambiguous',
+          diagnosticOnly: true
+        };
+      });
+      periodColumnMappingDiagnostics.push({
+        statementType: type,
+        page: pageNumber,
+        pageGeometry: layoutPageMeta.get(pageNumber) || null,
+        headerAnchors: anchors,
+        mappedRowCount: mappedRows.length,
+        rows: mappedRows,
+        interpretation: 'period header proximity in viewport coordinates; diagnostic evidence only, not verified column semantics',
+        diagnosticOnly: true
+      });
+    }
+  }
+  const cashFlowReconciliationDiagnostics = [];
+  const cashFlowCandidates = results.find(item => item.statementType === 'cash_flows');
+  const cashFlowColumnPage = periodColumnMappingDiagnostics.find(item => item.statementType === 'cash_flows');
+  if (cashFlowCandidates && cashFlowColumnPage) {
+    const expectedDates = [...new Set(cashFlowColumnPage.rows.flatMap(row => row.values
+      .map(value => value.matchedPeriodDate).filter(Boolean)))];
+    const valueByKeyAndDate = {};
+    for (const candidate of (cashFlowCandidates.candidates || [])) {
+      const row = cashFlowColumnPage.rows.find(item =>
+        item.keyCandidates.includes(candidate.key)
+        && Math.abs(Number(item.sourceY) - Number(candidate.sourceY)) <= 5
+      );
+      if (!row) continue;
+      for (const entry of row.values) {
+        if (!entry.matchedPeriodDate || !Number.isFinite(entry.value)) continue;
+        valueByKeyAndDate[candidate.key] ||= {};
+        valueByKeyAndDate[candidate.key][entry.matchedPeriodDate] = entry.value;
+      }
+    }
+    for (const date of expectedDates) {
+      const operating = valueByKeyAndDate.operatingCashFlow?.[date];
+      const investing = valueByKeyAndDate.investingCashFlow?.[date];
+      const financing = valueByKeyAndDate.financingCashFlow?.[date];
+      const netChange = valueByKeyAndDate.netCashChange?.[date];
+      const opening = valueByKeyAndDate.openingCash?.[date];
+      const closing = valueByKeyAndDate.closingCash?.[date];
+      const allFlowsPresent = [operating, investing, financing, netChange].every(Number.isFinite);
+      const flowSum = allFlowsPresent ? operating + investing + financing : null;
+      const openingClosingResidual = [opening, netChange, closing].every(Number.isFinite)
+        ? closing - (opening + netChange) : null;
+      cashFlowReconciliationDiagnostics.push({
+        periodDate: date,
+        operatingCashFlow: operating ?? null,
+        investingCashFlow: investing ?? null,
+        financingCashFlow: financing ?? null,
+        netCashChange: netChange ?? null,
+        threeActivitiesSum: flowSum,
+        threeActivitiesVsNetChangeDifference: allFlowsPresent ? flowSum - netChange : null,
+        threeActivitiesReconciliationStatus: !allFlowsPresent
+          ? 'not_assessed_missing_or_unmapped_values'
+          : (flowSum === netChange ? 'reconciled' : 'difference_requires_review'),
+        openingCash: opening ?? null,
+        closingCash: closing ?? null,
+        openingToClosingResidual: openingClosingResidual,
+        openingToClosingStatus: openingClosingResidual === null
+          ? 'not_assessed_missing_or_unmapped_values'
+          : (openingClosingResidual === 0 ? 'reconciled' : 'residual_unexplained_do_not_assume_cause'),
+        diagnosticOnly: true
+      });
+    }
+  }
   // The equity-change PDF page has a matrix-like layout: labels and numbers do
   // not always share the same y-baseline. Record vertical x-lanes as a separate
   // diagnostic so that same-x evidence can be inspected without asserting a match.
@@ -6721,7 +6913,12 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
     const pageItems = lines.flatMap(line => (line.items || []).map(item => ({
       text: String(item.text || ''),
       x: Number(item.x), y: Number(item.y),
-      width: Number(item.width), height: Number(item.height)
+      width: Number(item.width), height: Number(item.height),
+      viewportBounds: item.viewportBounds || null,
+      viewportCenterX: Number(item.viewportCenterX),
+      viewportCenterY: Number(item.viewportCenterY),
+      viewportX: Number(item.viewportX),
+      viewportY: Number(item.viewportY)
     })).filter(item => item.text.trim() && Number.isFinite(item.x) && Number.isFinite(item.y)));
     const headerAnchors = pageItems.flatMap(item => codalPilotExtractPeriodDates(item.text).map(date => ({
       date, x: item.x, y: item.y, text: item.text.slice(0, 220)
@@ -6780,14 +6977,63 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
         })).sort((a, b) => a.deltaY - b.deltaY).slice(0, 12),
         diagnosticOnly: true
       })));
+    const viewportLanes = [];
+    const viewportSorted = [...pageItems]
+      .filter(item => Number.isFinite(item.viewportCenterX))
+      .sort((a, b) => a.viewportCenterX - b.viewportCenterX || b.viewportCenterY - a.viewportCenterY);
+    for (const item of viewportSorted) {
+      let lane = viewportLanes.find(candidate => Math.abs(candidate.anchorX - item.viewportCenterX) <= 3);
+      if (!lane) {
+        lane = { anchorX: item.viewportCenterX, items: [] };
+        viewportLanes.push(lane);
+      }
+      lane.items.push(item);
+      lane.anchorX = lane.items.reduce((sum, part) => sum + part.viewportCenterX, 0) / lane.items.length;
+    }
+    const serializedViewportLanes = viewportLanes.map(lane => {
+      const entries = lane.items.map(item => {
+        const normalizedNumericText = normalizeCoordinateNumericText(item.text);
+        const values = codalPilotParseGroupedFinancialAmounts(normalizedNumericText, 8);
+        const dates = codalPilotExtractPeriodDates(item.text);
+        const normalized = codalPilotNormalizePdfText(item.text);
+        const matchedLabels = configs.equity_changes.filter(([key, label, aliases]) =>
+          aliases.some(alias => {
+            const re = codalPilotFlexiblePdfRegex(alias);
+            return re && re.test(normalized);
+          })
+        ).map(item => item[0]);
+        return {
+          text: item.text.slice(0, 220),
+          rawX: item.x, rawY: item.y,
+          viewportX: item.viewportX, viewportY: item.viewportY,
+          viewportCenterX: item.viewportCenterX, viewportCenterY: item.viewportCenterY,
+          viewportBounds: item.viewportBounds,
+          values: values.map(value => value.value),
+          rawValues: values.map(value => value.raw),
+          dates, matchedLabels
+        };
+      }).sort((a, b) => b.viewportCenterY - a.viewportCenterY);
+      return {
+        viewportXCenter: lane.anchorX,
+        itemCount: entries.length,
+        numericItemCount: entries.filter(item => item.values.length).length,
+        labelItemCount: entries.filter(item => item.matchedLabels.length).length,
+        datesObserved: [...new Set(entries.flatMap(item => item.dates))],
+        numericValues: entries.flatMap(item => item.rawValues.map((raw, index) => ({ raw, value: item.values[index] }))),
+        items: entries.slice(0, 80)
+      };
+    }).sort((a, b) => a.viewportXCenter - b.viewportXCenter);
     equityCoordinateColumnDiagnostics.push({
       page: pageNumber,
+      pageGeometry: layoutPageMeta.get(pageNumber) || null,
       pageItemCount: pageItems.length,
       periodHeaderAnchors: headerAnchors,
       xLaneCount: serializedLanes.length,
       xLanes: serializedLanes,
+      viewportXLaneCount: serializedViewportLanes.length,
+      viewportXLanes: serializedViewportLanes,
       labelAnchors,
-      axisInterpretation: 'unresolved; x-lane proximity is evidence only and does not prove row, period, or account-column mapping',
+      axisInterpretation: 'raw and viewport-normalized coordinate lanes are diagnostics only; no row, account-column, or period assignment is inferred from proximity alone',
       diagnosticOnly: true
     });
   }
@@ -6800,10 +7046,13 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
     equityCoordinateColumnDiagnostics,
     equityCoordinateColumnDiagnosticsPageCount: equityCoordinateColumnDiagnostics.length,
     equityCoordinateXLaneCount: equityCoordinateColumnDiagnostics.reduce((sum, item) => sum + item.xLaneCount, 0),
+    periodColumnMappingDiagnostics,
+    periodColumnMappingDiagnosticsCount: periodColumnMappingDiagnostics.reduce((sum, item) => sum + item.mappedRowCount, 0),
+    cashFlowReconciliationDiagnostics,
     visualLayoutDiagnosticsPageCount: visualLayoutDiagnostics.length,
     scoringEligible: false,
-    extractionMethod: 'PDF.js text-item coordinates; y-cluster diagnostics plus separate x-lane evidence for equity page; split-digit normalization; no automatic period or account-column assignment',
-    limitation: 'گروه‌بندی بصری و شواهد ستون‌های مختصاتی از PDF.js ثبت می‌شوند، اما نزدیکی افقی یا عمودی به‌تنهایی نگاشت ردیف، حساب، ستون جاری/مقایسه‌ای یا نوع تغییر را ثابت نمی‌کند. ارقام دارای فاصله داخلی پیش از تشخیص عددی نرمال می‌شوند، ولی داده همچنان تشخیصی است و تا تطبیق جدول اصلی، واحد، دوره، حسابرسی و اصلاحیه تأیید نمی‌شود. راست‌به‌چپ بودن، سلول‌های چندخطی، ارقام شکسته و ردیف‌های ادغام‌شده می‌توانند ابهام ایجاد کنند. تا کنترل ستون‌ها، واحد، دوره، تطبیق حسابداری و اصلاحیه، هیچ مقدار تأییدشده یا قابل ورود به امتیاز بنیادی نیست.'
+    extractionMethod: 'PDF.js raw and viewport-transformed text-item coordinates; date-header column alignment diagnostics; equity matrix lane diagnostics; semantic rejection of before-financing subtotal rows; split-digit normalization; no automatic fundamental scoring',
+    limitation: 'گروه‌بندی بصری و مختصات خام و تبدیل‌شده به فضای نمایش PDF.js ثبت می‌شوند. نزدیکی افقی تاریخ سربرگ و عدد فقط یک نگاشت هندسی نامزد است و به‌تنهایی دوره، حساب یا صحت ردیف را اثبات نمی‌کند. در صفحه جریان نقد، ردیف «قبل از فعالیت تأمین مالی» از نامزد جریان تأمین مالی کنار گذاشته می‌شود؛ نتیجه همچنان نیازمند تطبیق جدول اصلی است. ماتریس تغییرات حقوق مالکانه با مختصات خام و تبدیل‌شده فقط برای بررسی دستی ثبت می‌شود. ارقام دارای فاصله داخلی نرمال می‌شوند، اما تا تطبیق جدول اصلی، واحد، دوره، حسابرسی، وضعیت مستقل/تلفیقی و اصلاحیه هیچ مقداری تأییدشده یا قابل ورود به امتیاز بنیادی نیست.'
   };
 }
 
@@ -7320,13 +7569,53 @@ async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
       const content = await page.getTextContent();
       const pageItems = content.items.filter(item => item && typeof item.str === 'string' && item.str.trim());
       const pageText = pageItems.map(item => item.str).join(' ');
-      const positioned = pageItems.map(item => ({
-        text: item.str,
-        x: Number(item.transform?.[4] || 0),
-        y: Number(item.transform?.[5] || 0),
-        width: Number(item.width || 0),
-        height: Number(item.height || item.transform?.[3] || 0)
-      })).filter(item => Number.isFinite(item.x) && Number.isFinite(item.y));
+      const viewport = page.getViewport({ scale: 1 });
+      const viewportTransform = viewport.transform || [1, 0, 0, 1, 0, 0];
+      const composeAffine = (left, right) => [
+        left[0] * right[0] + left[2] * right[1],
+        left[1] * right[0] + left[3] * right[1],
+        left[0] * right[2] + left[2] * right[3],
+        left[1] * right[2] + left[3] * right[3],
+        left[0] * right[4] + left[2] * right[5] + left[4],
+        left[1] * right[4] + left[3] * right[5] + left[5]
+      ];
+      const affinePoint = (matrix, x, y) => ({
+        x: matrix[0] * x + matrix[2] * y + matrix[4],
+        y: matrix[1] * x + matrix[3] * y + matrix[5]
+      });
+      const pageRotation = Number(page.rotate ?? viewport.rotation ?? 0);
+      const positioned = pageItems.map(item => {
+        const rawTransform = Array.isArray(item.transform) && item.transform.length === 6
+          ? item.transform.map(Number)
+          : [1, 0, 0, 1, Number(item.transform?.[4] || 0), Number(item.transform?.[5] || 0)];
+        const displayTransform = composeAffine(viewportTransform, rawTransform);
+        const itemWidth = Math.max(0, Number(item.width || 0));
+        const itemHeight = Math.max(0, Number(item.height || Math.hypot(rawTransform[2], rawTransform[3]) || 0));
+        const corners = [
+          affinePoint(displayTransform, 0, 0),
+          affinePoint(displayTransform, itemWidth, 0),
+          affinePoint(displayTransform, 0, itemHeight),
+          affinePoint(displayTransform, itemWidth, itemHeight)
+        ];
+        const viewportBounds = {
+          left: Math.min(...corners.map(point => point.x)),
+          top: Math.min(...corners.map(point => point.y)),
+          right: Math.max(...corners.map(point => point.x)),
+          bottom: Math.max(...corners.map(point => point.y))
+        };
+        return {
+          text: item.str,
+          x: Number(item.transform?.[4] || 0),
+          y: Number(item.transform?.[5] || 0),
+          width: itemWidth,
+          height: itemHeight,
+          viewportBounds,
+          viewportCenterX: (viewportBounds.left + viewportBounds.right) / 2,
+          viewportCenterY: (viewportBounds.top + viewportBounds.bottom) / 2,
+          viewportX: viewportBounds.left,
+          viewportY: viewportBounds.top
+        };
+      }).filter(item => Number.isFinite(item.x) && Number.isFinite(item.y));
       const visualRows = [];
       for (const item of positioned) {
         let row = visualRows.find(candidate => Math.abs(candidate.y - item.y) <= 3.2);
@@ -7348,11 +7637,27 @@ async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
             x: item.x,
             y: item.y,
             width: item.width,
-            height: item.height
+            height: item.height,
+            viewportBounds: item.viewportBounds,
+            viewportCenterX: item.viewportCenterX,
+            viewportCenterY: item.viewportCenterY,
+            viewportX: item.viewportX,
+            viewportY: item.viewportY
           }))
         };
       }).sort((a, b) => b.y - a.y);
-      layoutPages.push({ page: pageNumber, lines });
+      layoutPages.push({
+        page: pageNumber,
+        lines,
+        pageGeometry: {
+          rotation: pageRotation,
+          viewBox: Array.isArray(page.view) ? [...page.view] : null,
+          viewportWidth: Number(viewport.width),
+          viewportHeight: Number(viewport.height),
+          viewportRotation: Number(viewport.rotation ?? pageRotation),
+          coordinateSpaces: ['pdf_user_space_raw', 'viewport_display_space']
+        }
+      });
       const normalizedPageText = codalPilotNormalizeDigits(codalPilotNormalizePdfText(pageText));
       pageTextRanges.push({ page: pageNumber, start: runningTextOffset, end: runningTextOffset + normalizedPageText.length });
       normalizedPageTexts.push(normalizedPageText);
@@ -7467,7 +7772,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.48-codal-page4-6-structured-diagnostics',
+    version: 'v6.2.49-codal-page4-6-structured-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
