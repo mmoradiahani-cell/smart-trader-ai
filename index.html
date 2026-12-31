@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.43</title>
+  <title>Smart Trader AI v6.2.44</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.43 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.44 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6456,12 +6456,12 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
       ['otherEquityChanges', 'سایر تغییرات در حقوق مالکانه', ['سایر تغییرات در حقوق مالکانه']]
     ],
     cash_flows: [
-      ['operatingCashFlow', 'خالص وجه نقد حاصل از فعالیت های عملیاتی', ['خالص وجه نقد حاصل از فعالیت های عملیاتی', 'وجوه نقد حاصل از فعالیت های عملیاتی', 'جریان نقدی حاصل از فعالیت های عملیاتی']],
-      ['investingCashFlow', 'خالص وجه نقد حاصل از فعالیت های سرمایه گذاری', ['خالص وجه نقد حاصل از فعالیت های سرمایه گذاری', 'وجوه نقد حاصل از فعالیت های سرمایه گذاری', 'جریان نقدی حاصل از فعالیت های سرمایه گذاری']],
-      ['financingCashFlow', 'خالص وجه نقد حاصل از فعالیت های تامین مالی', ['خالص وجه نقد حاصل از فعالیت های تامین مالی', 'وجوه نقد حاصل از فعالیت های تامین مالی', 'جریان نقدی حاصل از فعالیت های تامین مالی']],
-      ['netCashChange', 'خالص افزایش یا کاهش وجه نقد', ['خالص افزایش یا کاهش وجه نقد', 'خالص افزایش کاهش وجه نقد']],
-      ['openingCash', 'وجه نقد ابتدای دوره', ['وجه نقد و معادل وجه نقد در ابتدای دوره', 'مانده وجه نقد در ابتدای دوره']],
-      ['closingCash', 'وجه نقد پایان دوره', ['وجه نقد و معادل وجه نقد در پایان دوره', 'مانده وجه نقد در پایان دوره']]
+      ['operatingCashFlow', 'خالص وجه نقد حاصل از فعالیت های عملیاتی', ['خالص وجه نقد حاصل از فعالیت های عملیاتی', 'خالص وجه نقد ناشی از فعالیت های عملیاتی', 'وجوه نقد حاصل از فعالیت های عملیاتی', 'جریان های نقدی حاصل از فعالیت های عملیاتی', 'جریان نقدی حاصل از فعالیت های عملیاتی', 'خالص جریان نقدی حاصل از فعالیت های عملیاتی']],
+      ['investingCashFlow', 'خالص وجه نقد حاصل از فعالیت های سرمایه گذاری', ['خالص وجه نقد حاصل از فعالیت های سرمایه گذاری', 'خالص وجه نقد ناشی از فعالیت های سرمایه گذاری', 'وجوه نقد حاصل از فعالیت های سرمایه گذاری', 'جریان های نقدی حاصل از فعالیت های سرمایه گذاری', 'جریان نقدی حاصل از فعالیت های سرمایه گذاری', 'خالص جریان نقدی حاصل از فعالیت های سرمایه گذاری']],
+      ['financingCashFlow', 'خالص وجه نقد حاصل از فعالیت های تامین مالی', ['خالص وجه نقد حاصل از فعالیت های تامین مالی', 'خالص وجه نقد ناشی از فعالیت های تامین مالی', 'وجوه نقد حاصل از فعالیت های تامین مالی', 'جریان های نقدی حاصل از فعالیت های تامین مالی', 'جریان نقدی حاصل از فعالیت های تامین مالی', 'خالص جریان نقدی حاصل از فعالیت های تامین مالی']],
+      ['netCashChange', 'خالص افزایش یا کاهش وجه نقد', ['خالص افزایش یا کاهش وجه نقد', 'خالص افزایش کاهش وجه نقد', 'افزایش یا کاهش وجه نقد', 'خالص افزایش یا کاهش موجودی نقد']],
+      ['openingCash', 'وجه نقد ابتدای دوره', ['وجه نقد و معادل وجه نقد در ابتدای دوره', 'مانده وجه نقد در ابتدای دوره', 'موجودی نقد در ابتدای دوره']],
+      ['closingCash', 'وجه نقد پایان دوره', ['وجه نقد و معادل وجه نقد در پایان دوره', 'مانده وجه نقد در پایان دوره', 'موجودی نقد در پایان دوره']]
     ]
   };
   const sections = statementStructure?.sections || [];
@@ -6479,20 +6479,38 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
           if (!re) continue;
           const match = re.exec(pageText);
           if (!match) continue;
-          const after = pageText.slice(match.index + match[0].length, match.index + match[0].length + 360);
+          // Bound each candidate to its own row: stop before the next known label,
+          // rather than reading a fixed 360-character window across adjacent rows.
+          const allAliases = Object.values(configs).flat(2);
+          let rowEnd = Math.min(pageText.length, match.index + match[0].length + 220);
+          for (const nextAlias of allAliases) {
+            const nextRe = codalPilotFlexiblePdfRegex(nextAlias);
+            if (!nextRe) continue;
+            const searchStart = match.index + match[0].length + 1;
+            const nextMatch = nextRe.exec(pageText.slice(searchStart));
+            const nextIndex = nextMatch ? searchStart + nextMatch.index : -1;
+            if (nextIndex >= 0 && nextIndex < rowEnd) rowEnd = nextIndex;
+          }
+          const after = pageText.slice(match.index + match[0].length, rowEnd);
           const amounts = codalPilotParseGroupedFinancialAmounts(after, 4);
           if (!amounts.length) continue;
-          const before = pageText.slice(Math.max(0, match.index - 1800), match.index);
+          const lineStart = pageText.lastIndexOf('\n', match.index) + 1;
+          const before = pageText.slice(Math.max(0, lineStart - 500), match.index);
           const dates = codalPilotExtractPeriodDates(pageText);
           const expected = codalPilotExtractPeriodDates(expectedNotice?.title || '')[0] || null;
           const expectedKey = String(expected || '').replace(/\D/g, '');
           const currentFound = Boolean(expectedKey && dates.some(date => date.replace(/\D/g, '') === expectedKey));
+          const rowEvidence = pageText.slice(lineStart, rowEnd).replace(/\s+/g, ' ').trim();
           candidates.push({
             key, label, page: pageNumber, sourceOffsetWithinPage: match.index,
             rawValues: amounts.map(item => item.raw), values: amounts.map(item => item.value),
-            unitClueNearRow: codalPilotFindNearbyFinancialUnit(before),
+            valueCount: amounts.length,
+            unitClueNearRow: codalPilotFindNearbyFinancialUnit(before + ' ' + rowEvidence),
             periodDatesOnPage: dates, expectedCurrentPeriodFoundOnPage: currentFound,
-            evidence: pageText.slice(Math.max(0, match.index - 80), Math.min(pageText.length, match.index + 240)).replace(/\s+/g, ' ').trim()
+            columnRole: 'unresolved_from_text_extraction',
+            periodRole: type === 'financial_position' ? 'snapshot_columns_unresolved' : 'movement_or_balance_columns_unresolved',
+            rowBoundaryMethod: 'next_known_statement_label_or_220_character_cap',
+            rowEvidence
           });
           break;
         }
@@ -6508,7 +6526,7 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
     applicable: true, statements: results,
     totalCandidateRows: results.reduce((sum, item) => sum + item.candidateRowCount, 0),
     scoringEligible: false,
-    limitation: 'این خروجی فقط نامزدهای عددی هم‌صفحه با ساختار تشخیص‌داده‌شده است؛ ترتیب ستون‌ها، دوره هر مقدار، واحد جدول و جمع‌های حسابداری هنوز تأیید نشده‌اند و هیچ مقداری به استخراج سود و زیان یا امتیاز بنیادی اضافه نمی‌شود.'
+    limitation: 'این خروجی فقط نامزدهای عددی محدودشده به ردیف است؛ مرز ردیف با برچسب بعدی شناخته‌شده یا سقف ۲۲۰ نویسه تعیین می‌شود. ترتیب ستون‌ها و دوره هر مقدار همچنان از متن استخراج‌شده قابل تأیید قطعی نیست؛ واحد فقط قرینه است و کنترل‌های حسابداری مستقل انجام نشده‌اند. هیچ مقداری به استخراج سود و زیان یا امتیاز بنیادی اضافه نمی‌شود.'
   };
 }
 
@@ -7137,7 +7155,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.43-codal-page-scoped-numeric-diagnostics',
+    version: 'v6.2.44-codal-row-bounded-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
