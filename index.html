@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.47</title>
+  <title>Smart Trader AI v6.2.48</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.47 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.48 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6440,7 +6440,12 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
   const configs = {
     financial_position: [
       ['totalAssets', 'جمع دارایی ها', ['جمع دارایی ها', 'جمع دارایی‌ها']],
+      ['currentAssets', 'جمع دارایی های جاری', ['جمع دارایی های جاری', 'جمع دارایی‌های جاری']],
+      ['nonCurrentAssets', 'جمع دارایی های غیرجاری', ['جمع دارایی های غیرجاری', 'جمع دارایی‌های غیرجاری']],
       ['totalLiabilities', 'جمع بدهی ها', ['جمع بدهی ها', 'جمع بدهی‌ها']],
+      ['currentLiabilities', 'جمع بدهی های جاری', ['جمع بدهی های جاری', 'جمع بدهی‌های جاری']],
+      ['nonCurrentLiabilities', 'جمع بدهی های غیرجاری', ['جمع بدهی های غیرجاری', 'جمع بدهی‌های غیرجاری']],
+      ['equityAndLiabilities', 'جمع حقوق مالکانه و بدهی ها', ['جمع حقوق مالکانه و بدهی ها', 'جمع حقوق مالکانه و بدهی‌ها']],
       ['totalEquity', 'جمع حقوق مالکانه', ['جمع حقوق مالکانه']],
       ['inventory', 'موجودی مواد و کالا', ['موجودی مواد و کالا']],
       ['tradeReceivables', 'دریافتنی های تجاری', ['دریافتنی های تجاری', 'دریافتنی‌های تجاری']],
@@ -6474,6 +6479,67 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
   }))].filter(Number.isInteger).sort((a, b) => a - b);
   const expected = codalPilotExtractPeriodDates(expectedNotice?.title || '')[0] || null;
   const expectedKey = String(expected || '').replace(/\D/g, '');
+  // PDF.js occasionally emits a number as separated glyphs, e.g. «۴ ۹ ۱ , ۴ ۴ ۴ , ۷ ۰ ۵».
+  // Collapse only whitespace between digits and around thousands separators before parsing.
+  const normalizeCoordinateNumericText = value => codalPilotNormalizeDigits(String(value || ''))
+    .replace(/(\d)\s+(?=\d)/g, '$1')
+    .replace(/\s*,\s*/g, ',')
+    .replace(/\(\s*/g, '(')
+    .replace(/\s*\)/g, ')');
+  const supplementaryAliasAllowed = (type, key, value) => {
+    if (type !== 'financial_position') return true;
+    const compact = codalPilotCompactPdfText(value || '');
+    // The visual x-order of RTL PDF items can reverse label fragments, so
+    // identify the accounting qualifier independently of its reading order.
+    const hasAssetTotal = compact.includes('جمعدارایی');
+    const hasLiabilityTotal = compact.includes('جمعبدهی');
+    const hasEquity = compact.includes('حقوقمالکانه');
+    const hasNonCurrent = compact.includes('غیرجاری');
+    const hasCurrent = compact.includes('جاری') && !hasNonCurrent;
+    const combinedEquityLiability = hasEquity && compact.includes('بدهی');
+    if (key === 'totalAssets' && hasAssetTotal && (hasCurrent || hasNonCurrent)) return false;
+    if (key === 'totalLiabilities' && hasLiabilityTotal && (hasCurrent || hasNonCurrent || combinedEquityLiability)) return false;
+    if (key === 'totalEquity' && combinedEquityLiability) return false;
+    if (key === 'currentAssets' && !(hasAssetTotal && hasCurrent)) return false;
+    if (key === 'nonCurrentAssets' && !(hasAssetTotal && hasNonCurrent)) return false;
+    if (key === 'currentLiabilities' && !(hasLiabilityTotal && hasCurrent)) return false;
+    if (key === 'nonCurrentLiabilities' && !(hasLiabilityTotal && hasNonCurrent)) return false;
+    if (key === 'equityAndLiabilities' && !(hasEquity && hasLiabilityTotal)) return false;
+    return true;
+  };
+  const aliasMatchesText = (type, key, aliases, value) => {
+    if (!supplementaryAliasAllowed(type, key, value)) return null;
+    const normalized = codalPilotNormalizeDigits(codalPilotNormalizePdfText(value || ''));
+    const compactValue = codalPilotCompactPdfText(normalized);
+    return aliases.find(alias => {
+      const re = codalPilotFlexiblePdfRegex(alias);
+      if (re && re.test(normalized)) return true;
+      // Fallback for RTL text emitted as separate/reordered PDF.js fragments.
+      const tokens = codalPilotNormalizePdfText(alias).split(/\s+/)
+        .map(token => codalPilotCompactPdfText(token))
+        .filter(token => token.length >= 2 && !['های', 'وجه', 'حاصل', 'فعالیت'].includes(token));
+      return tokens.length >= 2 && tokens.every(token => compactValue.includes(token));
+    }) || null;
+  };
+  const amountsFromVisualLine = line => {
+    const coordinateItems = (line?.items || [])
+      .filter(item => Number.isFinite(Number(item.x)) && Number(item.x) < 405);
+    if (!coordinateItems.length) {
+      // Do not collapse whitespace between separate values in a whole line.
+      return codalPilotParseGroupedFinancialAmounts(codalPilotNormalizeDigits(line?.text || ''), 8);
+    }
+    const amounts = coordinateItems.flatMap(item =>
+      codalPilotParseGroupedFinancialAmounts(normalizeCoordinateNumericText(item.text), 8)
+        .map(amount => ({ ...amount, x: Number(item.x), sourceText: item.text }))
+    );
+    const unique = [];
+    for (const amount of amounts) {
+      if (!unique.some(existing => existing.value === amount.value && Math.abs(existing.x - amount.x) < 0.5)) {
+        unique.push(amount);
+      }
+    }
+    return unique.sort((a, b) => a.x - b.x);
+  };
   for (const type of Object.keys(configs)) {
     const section = sections.find(item => item.key === type);
     const pages = section?.detectedPages || [];
@@ -6488,12 +6554,9 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
         for (const line of lines) {
           const lineText = codalPilotNormalizeDigits(codalPilotNormalizePdfText(line.text || ''));
           const compactLine = codalPilotCompactPdfText(lineText);
-          const matchedAlias = aliases.find(alias => {
-            const re = codalPilotFlexiblePdfRegex(alias);
-            return re && re.test(lineText);
-          });
+          const matchedAlias = aliasMatchesText(type, key, aliases, lineText);
           if (!matchedAlias) continue;
-          const amounts = codalPilotParseGroupedFinancialAmounts(lineText, 6);
+          const amounts = amountsFromVisualLine(line);
           if (!amounts.length) continue;
           // Values are taken only from the same coordinate-derived visual row.
           selected = { line, lineText, amounts, matchedAlias };
@@ -6592,12 +6655,13 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
         const compactRow = codalPilotCompactPdfText(rowText);
         if (!compactRow) continue;
         const matched = configs[type].filter(([key, label, aliases]) => {
+          if (!supplementaryAliasAllowed(type, key, rowText)) return false;
           return aliases.some(alias => {
             const compactAlias = codalPilotCompactPdfText(alias);
             if (compactAlias && compactRow.includes(compactAlias)) return true;
             // PDF.js can emit RTL label fragments in visual x-order rather than
-            // reading order. Token containment is therefore a secondary match;
-            // every substantive token must still be present in this y-cluster.
+            // reading order. Token containment is a secondary match, with strict
+            // subtotal/grand-total exclusions applied before accepting it.
             const tokens = codalPilotNormalizePdfText(alias).split(/\s+/)
               .map(token => codalPilotCompactPdfText(token))
               .filter(token => token.length >= 3 && !['حاصل', 'فعالیت', 'های', 'وجه'].includes(token));
@@ -6607,7 +6671,7 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
         if (!matched.length) continue;
         const numericItems = cluster.items
           .filter(item => item.x < 405)
-          .flatMap(item => codalPilotParseGroupedFinancialAmounts(codalPilotNormalizeDigits(item.text), 8).map(amount => ({
+          .flatMap(item => codalPilotParseGroupedFinancialAmounts(normalizeCoordinateNumericText(item.text), 8).map(amount => ({
             ...amount, x: item.x, y: item.y, sourceText: item.text
           })));
         const dedupedAmounts = [];
@@ -6628,6 +6692,7 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
           valueCount: dedupedAmounts.length,
           numericItemCoordinates: dedupedAmounts.map(item => ({ x: item.x, y: item.y })),
           itemCount: cluster.items.length,
+          rowStatus: dedupedAmounts.length ? 'numeric_row_candidate_manual_validation_required' : 'label_or_section_header_no_numeric_value',
           rowText: rowText.slice(0, 900),
           items: cluster.items.slice(0, 50).map(item => ({
             text: item.text.slice(0, 180), x: item.x, y: item.y,
@@ -6646,16 +6711,99 @@ function codalPilotExtractSupplementaryStatementDiagnostics(pageTexts, statement
       diagnosticOnly: true
     });
   }
+  // The equity-change PDF page has a matrix-like layout: labels and numbers do
+  // not always share the same y-baseline. Record vertical x-lanes as a separate
+  // diagnostic so that same-x evidence can be inspected without asserting a match.
+  const equityCoordinateColumnDiagnostics = [];
+  const equitySection = sections.find(item => item.key === 'equity_changes');
+  for (const pageNumber of (equitySection?.detectedPages || [])) {
+    const lines = layoutMap.get(pageNumber) || [];
+    const pageItems = lines.flatMap(line => (line.items || []).map(item => ({
+      text: String(item.text || ''),
+      x: Number(item.x), y: Number(item.y),
+      width: Number(item.width), height: Number(item.height)
+    })).filter(item => item.text.trim() && Number.isFinite(item.x) && Number.isFinite(item.y)));
+    const headerAnchors = pageItems.flatMap(item => codalPilotExtractPeriodDates(item.text).map(date => ({
+      date, x: item.x, y: item.y, text: item.text.slice(0, 220)
+    })));
+    const lanes = [];
+    for (const item of [...pageItems].sort((a, b) => a.x - b.x || b.y - a.y)) {
+      let lane = lanes.find(candidate => Math.abs(candidate.anchorX - item.x) <= 2.5);
+      if (!lane) {
+        lane = { anchorX: item.x, items: [] };
+        lanes.push(lane);
+      }
+      lane.items.push(item);
+      lane.anchorX = lane.items.reduce((sum, part) => sum + part.x, 0) / lane.items.length;
+    }
+    const serializedLanes = lanes.map(lane => {
+      const entries = lane.items.map(item => {
+        const normalizedNumericText = normalizeCoordinateNumericText(item.text);
+        const values = codalPilotParseGroupedFinancialAmounts(normalizedNumericText, 8);
+        const dates = codalPilotExtractPeriodDates(item.text);
+        const normalized = codalPilotNormalizePdfText(item.text);
+        const matchedLabels = configs.equity_changes.filter(([key, label, aliases]) =>
+          aliases.some(alias => {
+            const re = codalPilotFlexiblePdfRegex(alias);
+            return re && re.test(normalized);
+          })
+        ).map(item => item[0]);
+        const nearestHeader = headerAnchors
+          .map(anchor => ({ ...anchor, deltaX: Math.abs(anchor.x - item.x) }))
+          .sort((a, b) => a.deltaX - b.deltaX)[0] || null;
+        return {
+          text: item.text.slice(0, 220), x: item.x, y: item.y,
+          values: values.map(value => value.value), rawValues: values.map(value => value.raw),
+          dates, matchedLabels,
+          nearestPeriodHeaderHint: nearestHeader && nearestHeader.deltaX <= 24
+            ? { date: nearestHeader.date, deltaX: nearestHeader.deltaX, headerX: nearestHeader.x }
+            : null
+        };
+      }).sort((a, b) => b.y - a.y);
+      return {
+        xCenter: lane.anchorX,
+        itemCount: entries.length,
+        numericItemCount: entries.filter(item => item.values.length).length,
+        labelItemCount: entries.filter(item => item.matchedLabels.length).length,
+        datesObserved: [...new Set(entries.flatMap(item => item.dates))],
+        numericValues: entries.flatMap(item => item.rawValues.map((raw, index) => ({ raw, value: item.values[index] }))),
+        items: entries.slice(0, 80)
+      };
+    }).sort((a, b) => a.xCenter - b.xCenter);
+    const labelAnchors = serializedLanes.flatMap(lane => lane.items
+      .filter(item => item.matchedLabels.length)
+      .map(item => ({
+        x: item.x, y: item.y, text: item.text, matchedLabels: item.matchedLabels,
+        sameXLaneNumericEvidence: lane.items.filter(candidate => candidate.values.length).map(candidate => ({
+          x: candidate.x, y: candidate.y, deltaY: Math.abs(candidate.y - item.y),
+          rawValues: candidate.rawValues, values: candidate.values, text: candidate.text.slice(0, 160)
+        })).sort((a, b) => a.deltaY - b.deltaY).slice(0, 12),
+        diagnosticOnly: true
+      })));
+    equityCoordinateColumnDiagnostics.push({
+      page: pageNumber,
+      pageItemCount: pageItems.length,
+      periodHeaderAnchors: headerAnchors,
+      xLaneCount: serializedLanes.length,
+      xLanes: serializedLanes,
+      labelAnchors,
+      axisInterpretation: 'unresolved; x-lane proximity is evidence only and does not prove row, period, or account-column mapping',
+      diagnosticOnly: true
+    });
+  }
   return {
     applicable: true, statements: results,
     totalCandidateRows: results.reduce((sum, item) => sum + item.candidateRowCount, 0),
     visualLayoutDiagnostics,
     coordinateRowDiagnostics,
     coordinateRowDiagnosticsCount: coordinateRowDiagnostics.reduce((sum, item) => sum + item.coordinateClusterCount, 0),
+    equityCoordinateColumnDiagnostics,
+    equityCoordinateColumnDiagnosticsPageCount: equityCoordinateColumnDiagnostics.length,
+    equityCoordinateXLaneCount: equityCoordinateColumnDiagnostics.reduce((sum, item) => sum + item.xLaneCount, 0),
     visualLayoutDiagnosticsPageCount: visualLayoutDiagnostics.length,
     scoringEligible: false,
-    extractionMethod: 'PDF.js text-item transform coordinates; y-based visual row grouping; raw item coordinates retained for diagnostic inspection',
-    limitation: 'گروه‌بندی بصری ردیف‌ها از مختصات PDF.js انجام می‌شود، اما نگاشت افقی ستون‌ها به دوره جاری/مقایسه‌ای یا نوع تغییر هنوز قطعی نیست. داده مختصات متن و اجزای هر ردیف فقط برای تشخیص علت شکست تطبیق و بررسی دستی ثبت می‌شود و هیچ نگاشت ستونی را تأیید نمی‌کند. راست‌به‌چپ بودن، سلول‌های چندخطی، ارقام شکسته و ردیف‌های ادغام‌شده می‌توانند ابهام ایجاد کنند. تا کنترل ستون‌ها، واحد، دوره، تطبیق حسابداری و اصلاحیه، هیچ مقدار تأییدشده یا قابل ورود به امتیاز بنیادی نیست.'
+    extractionMethod: 'PDF.js text-item coordinates; y-cluster diagnostics plus separate x-lane evidence for equity page; split-digit normalization; no automatic period or account-column assignment',
+    limitation: 'گروه‌بندی بصری و شواهد ستون‌های مختصاتی از PDF.js ثبت می‌شوند، اما نزدیکی افقی یا عمودی به‌تنهایی نگاشت ردیف، حساب، ستون جاری/مقایسه‌ای یا نوع تغییر را ثابت نمی‌کند. ارقام دارای فاصله داخلی پیش از تشخیص عددی نرمال می‌شوند، ولی داده همچنان تشخیصی است و تا تطبیق جدول اصلی، واحد، دوره، حسابرسی و اصلاحیه تأیید نمی‌شود. راست‌به‌چپ بودن، سلول‌های چندخطی، ارقام شکسته و ردیف‌های ادغام‌شده می‌توانند ابهام ایجاد کنند. تا کنترل ستون‌ها، واحد، دوره، تطبیق حسابداری و اصلاحیه، هیچ مقدار تأییدشده یا قابل ورود به امتیاز بنیادی نیست.'
   };
 }
 
@@ -7319,7 +7467,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.47-codal-coordinate-row-cluster-diagnostics',
+    version: 'v6.2.48-codal-page4-6-structured-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
