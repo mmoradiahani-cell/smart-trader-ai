@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.32</title>
+  <title>Smart Trader AI v6.2.33</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -359,7 +359,7 @@
   </section>
 
   <section class="card" id="codalPilotPanel">
-    <h2>پایلوت بنیادی — مرحله ۲: کنترل تازگی و صحت محتوا</h2>
+    <h2>پایلوت بنیادی — مرحله ۳: دریافت و متن‌خوانی PDF</h2>
     <p class="muted">این بخش فقط مسیر کشف اطلاعیه، تازگی فهرست، هویت گزارش، محتوای صورت مالی و دریافت باینری پیوست را بررسی می‌کند. پاسخ HTTP موفق به معنی صحت ناشر یا داده نیست. به رتبه‌بندی، امتیاز غربالگری، انتخاب نماد یا هشدارهای فعلی دست نمی‌زند و هیچ داده آزمایشی را وارد تصمیم معاملاتی نمی‌کند.</p>
     <div class="grid">
       <div class="metric"><small>نماد آزمایشی</small><strong>فولاد</strong></div>
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.32 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.33 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6050,6 +6050,179 @@ function codalPilotXmlSummary(xmlText) {
   };
 }
 
+let codalPilotPdfJsModulePromise = null;
+
+async function codalPilotLoadPdfJs() {
+  if (globalThis.pdfjsLib && typeof globalThis.pdfjsLib.getDocument === 'function') {
+    return { lib: globalThis.pdfjsLib, source: 'global-pdfjsLib' };
+  }
+  if (!codalPilotPdfJsModulePromise) {
+    codalPilotPdfJsModulePromise = (async () => {
+      const candidates = [
+        {
+          source: 'jsdelivr',
+          moduleUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.mjs',
+          workerUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.mjs'
+        },
+        {
+          source: 'unpkg',
+          moduleUrl: 'https://unpkg.com/pdfjs-dist@6.5.438/build/pdf.mjs',
+          workerUrl: 'https://unpkg.com/pdfjs-dist@6.5.438/build/pdf.worker.mjs'
+        }
+      ];
+      let lastError = null;
+      for (const candidate of candidates) {
+        try {
+          const lib = await import(candidate.moduleUrl);
+          if (!lib || typeof lib.getDocument !== 'function') throw new Error('ماژول PDF.js تابع getDocument ندارد.');
+          lib.GlobalWorkerOptions.workerSrc = candidate.workerUrl;
+          return { lib, source: candidate.source };
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      throw new Error(`بارگذاری PDF.js از CDNها ناموفق بود: ${lastError?.message || 'خطای نامشخص'}`);
+    })();
+  }
+  return codalPilotPdfJsModulePromise;
+}
+
+function codalPilotNormalizeDigits(value) {
+  return String(value || '').replace(/[۰-۹٠-٩]/g, ch => {
+    const fa = '۰۱۲۳۴۵۶۷۸۹';
+    const ar = '٠١٢٣٤٥٦٧٨٩';
+    const index = fa.indexOf(ch);
+    return String(index >= 0 ? index : ar.indexOf(ch));
+  });
+}
+
+function codalPilotExtractPeriodDates(value) {
+  const text = codalPilotNormalizeDigits(value).replace(/[٫٬]/g, ' ');
+  const found = [];
+  const regex = /((?:13|14)\d{2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(\d{1,2})/g;
+  let match;
+  while ((match = regex.exec(text)) && found.length < 20) {
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      const date = `${match[1]}/${String(month).padStart(2, '0')}/${String(day).padStart(2, '0')}`;
+      if (!found.includes(date)) found.push(date);
+    }
+  }
+  return found;
+}
+
+function codalPilotPdfEvidence(text, expectedNotice, fileName) {
+  const raw = String(text || '');
+  const normalizedDigits = codalPilotNormalizeDigits(raw);
+  const searchText = normalizeFaText(normalizedDigits).replace(/\s+/g, ' ');
+  const compactIssuerSearch = codalPilotNormalizeIssuerName(normalizedDigits);
+  const expectedDates = codalPilotExtractPeriodDates(expectedNotice?.title || '');
+  const foundDates = codalPilotExtractPeriodDates(normalizedDigits);
+  const expectedPeriod = expectedDates[0] || '';
+  const canonicalPeriod = value => String(value || '').replace(/\D/g, '');
+  const periodFound = Boolean(expectedPeriod && foundDates.some(date => canonicalPeriod(date) === canonicalPeriod(expectedPeriod)));
+
+  const unitPatterns = [
+    ['میلیارد ریال', /میلیارد\s*ریال/],
+    ['میلیون ریال', /میلیون\s*ریال/],
+    ['هزار ریال', /هزار\s*ریال/],
+    ['میلیون تومان', /میلیون\s*تومان/],
+    ['هزار تومان', /هزار\s*تومان/],
+    ['ریال', /ریال/],
+    ['تومان', /تومان/]
+  ];
+  const unitClues = unitPatterns.filter(([, pattern]) => pattern.test(searchText)).map(([label]) => label);
+  const auditClues = [];
+  if (/حسابرسی\s*نشده/.test(searchText)) auditClues.push('حسابرسی نشده');
+  if (/حسابرسی\s*شده/.test(searchText) && !/حسابرسی\s*نشده/.test(searchText)) auditClues.push('حسابرسی شده');
+  const consolidationClues = [];
+  if (/تلفیقی/.test(searchText)) consolidationClues.push('تلفیقی');
+  if (/شرکت\s*اصلی|صورت\s*مالی\s*جداگانه|مستقل/.test(searchText)) consolidationClues.push('شرکت اصلی/جداگانه/مستقل');
+
+  const labels = [
+    'صورت وضعیت مالی', 'صورت سود و زیان', 'سود و زیان جامع', 'صورت جریان وجوه نقد',
+    'صورت تغییرات در حقوق مالکانه', 'درآمدهای عملیاتی', 'بهای تمام شده درآمدهای عملیاتی',
+    'سود ناخالص', 'سود عملیاتی', 'سود خالص', 'جمع دارایی ها', 'جمع بدهی ها',
+    'جمع حقوق مالکانه', 'موجودی مواد و کالا', 'دریافتنی های تجاری',
+    'پرداختنی های تجاری', 'وجوه نقد حاصل از فعالیت های عملیاتی'
+  ];
+  const financialLineItemEvidence = [];
+  for (const label of labels) {
+    const normalizedLabel = normalizeFaText(label).replace(/\s+/g, ' ');
+    const index = searchText.indexOf(normalizedLabel);
+    if (index >= 0) {
+      financialLineItemEvidence.push({ label, snippet: raw.slice(Math.max(0, index - 110), Math.min(raw.length, index + 300)).replace(/\s+/g, ' ').trim().slice(0, 420) });
+    }
+  }
+  const documentRole = /تفسیری|تفسيري/.test(normalizeFaText(fileName || ''))
+    ? 'interpretive_performance_report'
+    : (/صورت\s*های?\s*مالی|صورت\s*مالی/.test(normalizeFaText(fileName || '')) ? 'financial_statements_document' : 'unknown_pdf_role');
+  const issuerNameFound = compactIssuerSearch.includes('فولادمبارکهاصفهان');
+  const contentCluesConsistent = issuerNameFound && periodFound && unitClues.length > 0 && financialLineItemEvidence.length >= 2;
+  return {
+    documentRole,
+    issuerNameFoundInPdf: issuerNameFound,
+    expectedPeriodFromNotice: expectedPeriod || null,
+    periodDatesFoundInPdf: foundDates,
+    expectedPeriodFoundInPdf: periodFound,
+    unitClues,
+    auditClues,
+    consolidationClues,
+    financialLineItemEvidenceCount: financialLineItemEvidence.length,
+    financialLineItemEvidence,
+    contentCluesConsistent: Boolean(contentCluesConsistent),
+    contentValidationStatus: contentCluesConsistent ? 'content_clues_consistent_manual_review_required' : 'insufficient_or_inconsistent_content_clues'
+  };
+}
+
+async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
+  const loaded = await codalPilotLoadPdfJs();
+  const loadingTask = loaded.lib.getDocument({ data: bytes, isEvalSupported: false, useWorkerFetch: false });
+  let pdf = null;
+  try {
+    pdf = await loadingTask.promise;
+    const maxPages = Math.min(pdf.numPages, 120);
+    const pagePreviews = [];
+    const textParts = [];
+    let extractedPageCount = 0;
+    for (let pageNumber = 1; pageNumber <= maxPages; pageNumber++) {
+      const page = await pdf.getPage(pageNumber);
+      const content = await page.getTextContent();
+      const pageText = content.items.map(item => item && typeof item.str === 'string' ? item.str : '').filter(Boolean).join(' ');
+      textParts.push(pageText);
+      extractedPageCount++;
+      if (pageNumber <= 3) pagePreviews.push({ page: pageNumber, textLength: pageText.length, preview: pageText.slice(0, 1200) });
+      if (page.cleanup) page.cleanup();
+    }
+    const allText = textParts.join('\n');
+    const evidence = codalPilotPdfEvidence(allText, selectedNotice, fileMeta.fileName || '');
+    const metadata = await pdf.getMetadata().catch(() => null);
+    return {
+      parser: 'Mozilla PDF.js',
+      parserSource: loaded.source,
+      parserVersion: loaded.lib.version || 'unknown',
+      parseOk: true,
+      pageCount: pdf.numPages,
+      pagesInspected: extractedPageCount,
+      pageLimitApplied: pdf.numPages > maxPages,
+      extractedTextLength: allText.length,
+      documentInfo: metadata?.info ? {
+        title: String(metadata.info.Title || '').slice(0, 240),
+        author: String(metadata.info.Author || '').slice(0, 160),
+        subject: String(metadata.info.Subject || '').slice(0, 240),
+        creator: String(metadata.info.Creator || '').slice(0, 160),
+        producer: String(metadata.info.Producer || '').slice(0, 160)
+      } : null,
+      pagePreviews,
+      evidence
+    };
+  } finally {
+    if (pdf && typeof pdf.destroy === 'function') await pdf.destroy().catch(() => {});
+    else if (loadingTask && typeof loadingTask.destroy === 'function') await loadingTask.destroy().catch(() => {});
+  }
+}
+
 async function codalPilotFetchBinary(path, timeoutMs = 22000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -6073,7 +6246,8 @@ async function codalPilotFetchBinary(path, timeoutMs = 22000) {
       signatureAscii: ascii,
       looksLikePdf: bytes.length >= 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46,
       looksLikeZip: bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b,
-      looksLikeOle: bytes.length >= 4 && bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0
+      looksLikeOle: bytes.length >= 4 && bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0,
+      bytes
     };
   } catch (error) {
     if (error.name === 'AbortError') throw new Error('مهلت دریافت فایل پیوست تمام شد');
@@ -6089,11 +6263,11 @@ async function runCodalPilot() {
   const output = $('codalPilotOutput');
   if (!runButton || !status || !output) return;
   runButton.disabled = true;
-  status.textContent = 'در حال کنترل پیوند اطلاعیه با محتوای صورت مالی و استخراج سرنخ‌های هویت/دوره...';
+  status.textContent = 'در حال دریافت پیوست‌های اطلاعیه منتخب، خواندن صفحات PDF و استخراج سرنخ‌های مالی...';
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.32-codal-direct-financial-attachments',
+    version: 'v6.2.33-codal-pdf-text-extraction',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -6273,9 +6447,21 @@ async function runCodalPilot() {
           };
           try {
             const binary = await codalPilotFetchBinary(`/Codal/GetAttachmentContentFileByTracingNoAndRowOrder/${encodeURIComponent(tracingNo)}/${encodeURIComponent(item.rowOrder)}`);
-            attachmentChecks.push({ ...meta, binary, pdfSignatureMatchesExtension: extensionSuggestsPdf ? Boolean(binary.looksLikePdf) : null });
+            let pdfExtraction = null;
+            if (extensionSuggestsPdf && binary.looksLikePdf && meta.tracingNoMatchesSelectedNotice) {
+              try {
+                pdfExtraction = await codalPilotExtractPdfContent(binary.bytes, meta, attachmentCandidate);
+              } catch (pdfError) {
+                pdfExtraction = { parseOk: false, error: pdfError.message || String(pdfError), contentValidationStatus: 'pdf_text_extraction_unavailable' };
+              }
+            } else if (extensionSuggestsPdf && binary.looksLikePdf) {
+              pdfExtraction = { parseOk: false, skipped: true, reason: 'پیوند TracingNo فایل با اطلاعیه منتخب تأیید نشد.' };
+            }
+            const binaryReport = { ...binary };
+            delete binaryReport.bytes;
+            attachmentChecks.push({ ...meta, binary: binaryReport, pdfSignatureMatchesExtension: extensionSuggestsPdf ? Boolean(binary.looksLikePdf) : null, pdfExtraction });
           } catch (error) {
-            attachmentChecks.push({ ...meta, binary: { ok: false, error: error.message }, pdfSignatureMatchesExtension: false });
+            attachmentChecks.push({ ...meta, binary: { ok: false, error: error.message }, pdfSignatureMatchesExtension: false, pdfExtraction: null });
           }
           await sleep(250);
         }
@@ -6354,6 +6540,8 @@ async function runCodalPilot() {
     const statementExactTitleMatches = report.checks.statementContent.reduce((sum, row) => sum + (row.exactFooladIssuerTitleMatches || 0), 0);
     const binaryOk = (report.checks.attachments?.items || []).filter(row => row.binary?.ok).length;
     const pdfBinaryOk = (report.checks.attachments?.items || []).filter(row => row.extensionSuggestsPdf && row.binary?.looksLikePdf).length;
+    const pdfParsedOk = (report.checks.attachments?.items || []).filter(row => row.pdfExtraction?.parseOk).length;
+    const pdfContentCluesConsistent = (report.checks.attachments?.items || []).filter(row => row.pdfExtraction?.evidence?.contentCluesConsistent).length;
     report.summary = {
       specificNoticeCount: report.checks.specificPreparedData?.returnedCount ?? null,
       exactFooladIssuerNoticeCount: report.checks.specificPreparedData?.exactIssuerRecordCount ?? null,
@@ -6372,20 +6560,23 @@ async function runCodalPilot() {
       validationPolicy: 'هیچ نامزد یا فایل پیوست بدون تکمیل تمام کنترل‌ها وارد تحلیل بنیادی نمی‌شود.',
       binaryAttachmentsDownloaded: binaryOk,
       pdfAttachmentsDownloadedAndSignatureChecked: pdfBinaryOk,
+      pdfTextExtractionSuccessful: pdfParsedOk,
+      pdfsWithConsistentIssuerPeriodUnitAndFinancialLineClues: pdfContentCluesConsistent,
+      pdfTextExtractionMeansFinancialStatementVerified: false,
       binaryDownloadMeansContentVerified: false,
       fundamentalScoringEnabled: false,
-      decision: 'هیچ داده این پایلوت وارد تحلیل بنیادی یا رتبه‌بندی نمی‌شود؛ حتی نامزدهای پیوندخورده نیازمند تأیید دوره، واحد، نوع و نسخه گزارش‌اند.'
+      decision: 'استخراج متن PDF فقط سرنخ و شواهد محتوایی می‌سازد؛ تا تأیید مستقل/تلفیقی، واحد، دوره، حسابرسی، اصلاحیه و تطبیق مقادیر هیچ داده‌ای وارد تحلیل بنیادی یا رتبه‌بندی نمی‌شود.'
     };
     const specificDate = report.checks.specificPreparedData?.latestMonthlyForFooladIssuer;
     const globalDate = report.checks.globalPreparedData?.latestMonthlyForFooladIssuer;
     const exactCount = report.checks.specificPreparedData?.exactIssuerRecordCount ?? 0;
     const relatedCount = report.checks.specificPreparedData?.symbolLinkedOtherIssuerCount ?? 0;
     const financialNoticeCount = report.checks.specificPreparedData?.exactIssuerFinancialStatementNoticeCount ?? 0;
-    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ پاسخ مسیرهای محتوا: ${statementTransport}/${selectors.length}؛ پیوست باینریِ اطلاعیه صورت مالی: ${binaryOk}. هنوز هیچ داده بنیادی تأیید نشده است.`;
+    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ PDFهای دریافت و امضاشده: ${pdfBinaryOk}؛ PDFهای متن‌خوانی‌شده: ${pdfParsedOk}. هنوز هیچ داده بنیادی تأیید نشده است.`;
     report.summaryText = summaryText;
     output.textContent = JSON.stringify(report, null, 2);
     status.textContent = summaryText;
-    status.className = 'status warning';
+    status.className = pdfParsedOk > 0 ? 'status success' : 'status warning';
   } catch (error) {
     report.fatalError = error.message || String(error);
     output.textContent = JSON.stringify(report, null, 2);
