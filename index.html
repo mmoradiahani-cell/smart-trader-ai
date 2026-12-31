@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.36</title>
+  <title>Smart Trader AI v6.2.37</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.36 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.37 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6214,6 +6214,7 @@ function codalPilotExtractStatementNumericRows(text, expectedNotice, documentRol
   const expectedDate = codalPilotExtractPeriodDates(expectedNotice?.title || '')[0] || '';
   const canonicalDate = value => String(value || '').replace(/\D/g, '');
   const rows = [];
+  const netProfitCandidateRejections = [];
 
   for (const definition of definitions) {
     const candidates = [];
@@ -6231,7 +6232,30 @@ function codalPilotExtractStatementNumericRows(text, expectedNotice, documentRol
         const expectedIndex = expectedDate ? nearbyDates.findIndex(date => canonicalDate(date) === canonicalDate(expectedDate)) : -1;
         const comparativeDate = expectedIndex >= 0 ? (nearbyDates[expectedIndex + 1] || null) : (nearbyDates.at(-1) || null);
         const nearbyUnit = codalPilotFindNearbyFinancialUnit(before);
-        const score = 100 + Math.min(amountTokens.length, 3) * 10 + (expectedIndex >= 0 ? 18 : 0) + (nearbyUnit ? 8 : 0);
+
+        // «سود خالص» also appears in the statement of changes in equity. Its
+        // values may be repeated across equity columns and must not be mistaken
+        // for the two-period profit-and-loss row. Accept this line only when
+        // the immediately preceding context contains PBT followed by income tax.
+        let profitAndLossContextConfirmed = null;
+        if (definition.key === 'netProfit') {
+          const compactBefore = codalPilotCompactPdfText(text.slice(Math.max(0, match.index - 1200), match.index));
+          const pbtNeedle = codalPilotCompactPdfText('سود قبل از مالیات');
+          const taxNeedle = codalPilotCompactPdfText('هزینه مالیات بر درآمد');
+          const pbtIndex = compactBefore.lastIndexOf(pbtNeedle);
+          const taxIndex = compactBefore.lastIndexOf(taxNeedle);
+          const taxToNetProfitDistance = taxIndex >= 0 ? compactBefore.length - (taxIndex + taxNeedle.length) : Infinity;
+          profitAndLossContextConfirmed = pbtIndex >= 0 && taxIndex > pbtIndex && taxToNetProfitDistance <= 280;
+          if (!profitAndLossContextConfirmed) {
+            netProfitCandidateRejections.push({
+              sourceOffset: match.index,
+              reason: 'ردیف سود خالص در بافت نزدیک، پس از سود قبل از مالیات و هزینه مالیات قرار ندارد؛ احتمال تعلق به جدول دیگری وجود دارد.'
+            });
+            continue;
+          }
+        }
+
+        const score = 100 + Math.min(amountTokens.length, 3) * 10 + (expectedIndex >= 0 ? 18 : 0) + (nearbyUnit ? 8 : 0) + (profitAndLossContextConfirmed ? 40 : 0);
         candidates.push({
           score,
           matchIndex: match.index,
@@ -6240,6 +6264,7 @@ function codalPilotExtractStatementNumericRows(text, expectedNotice, documentRol
           currentPeriod: expectedIndex >= 0 ? expectedDate : null,
           comparativePeriod: comparativeDate,
           unit: nearbyUnit,
+          profitAndLossContextConfirmed,
           snippet: text.slice(Math.max(0, match.index - 90), Math.min(text.length, match.index + 210)).replace(/\s+/g, ' ').trim().slice(0, 300)
         });
       }
@@ -6271,6 +6296,9 @@ function codalPilotExtractStatementNumericRows(text, expectedNotice, documentRol
         periodTagStatus: selected.currentPeriod && selected.comparativePeriod
           ? 'both_period_tags_found' : 'one_or_more_period_tags_missing',
         unit: selected.unit,
+        selectionRule: definition.key === 'netProfit'
+          ? 'profit_before_tax_then_income_tax_context_required'
+          : 'highest_context_score_with_local_period_and_unit_clues',
         evidence: selected.snippet,
         extractionStatus: selected.currentPeriod && selected.unit ? 'row_values_with_local_period_and_unit_clues' : 'row_values_found_context_incomplete'
       });
@@ -6382,12 +6410,20 @@ function codalPilotExtractStatementNumericRows(text, expectedNotice, documentRol
     periodPairs,
     periodPairsConsistent: periodPairs.length === 1 && rows.every(row => Boolean(row.currentPeriod && row.comparativePeriod)),
     rows,
+    rowSelectionDiagnostics: {
+      netProfitSelectionRule: 'فقط نامزد سود خالصی پذیرفته می‌شود که در بافت نزدیک پس از سود قبل از مالیات و هزینه مالیات قرار گرفته باشد.',
+      netProfitCandidateRejectedCount: netProfitCandidateRejections.length,
+      netProfitRejectedCandidates: netProfitCandidateRejections.slice(0, 8),
+      netProfitCandidateSelected: Boolean(byKey.netProfit),
+      netProfitSelectedSourceOffset: byKey.netProfit?.sourceOffset ?? null
+    },
     arithmeticChecks,
     arithmeticChecksPassed: arithmeticChecks.filter(item => item.status === 'passed_within_2_source_units').length,
     arithmeticChecksFailed: arithmeticChecks.filter(item => item.status === 'mismatch_manual_review').length,
     arithmeticChecksPartial: arithmeticChecks.filter(item => item.status === 'partial_period_alignment_review').length,
     arithmeticChecksNotRun: arithmeticChecks.filter(item => item.status === 'not_checked_missing_rows' || item.status === 'not_assessable_period_alignment').length,
-    arithmeticPeriodChecksTotal: arithmeticPeriodResults.filter(item => item.status === 'assessed').length,
+    arithmeticPeriodChecksTotal: arithmeticPeriodResults.length,
+    arithmeticPeriodChecksAssessed: arithmeticPeriodResults.filter(item => item.status === 'assessed').length,
     arithmeticPeriodChecksPassed: arithmeticPeriodResults.filter(item => item.status === 'assessed' && item.withinRoundingTolerance).length,
     arithmeticPeriodChecksFailed: arithmeticPeriodResults.filter(item => item.status === 'assessed' && !item.withinRoundingTolerance).length,
     arithmeticPeriodChecksNotAssessed: arithmeticPeriodResults.filter(item => item.status !== 'assessed').length,
@@ -6549,6 +6585,16 @@ async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
           row.valueEntries = row.valueEntries.map(entry => ({ ...entry, sourcePage: row.sourcePage ?? null }));
         }
       }
+      const selectionDiagnostics = evidence.numericalExtraction.rowSelectionDiagnostics;
+      if (selectionDiagnostics) {
+        const locatePage = offset => pageTextRanges.find(range => offset >= range.start && offset <= range.end)?.page ?? null;
+        selectionDiagnostics.netProfitSelectedSourcePage = Number.isInteger(selectionDiagnostics.netProfitSelectedSourceOffset)
+          ? locatePage(selectionDiagnostics.netProfitSelectedSourceOffset) : null;
+        selectionDiagnostics.netProfitRejectedCandidates = (selectionDiagnostics.netProfitRejectedCandidates || []).map(item => ({
+          ...item,
+          sourcePage: locatePage(item.sourceOffset)
+        }));
+      }
       for (const check of evidence.numericalExtraction.arithmeticChecks || []) {
         for (const source of check.sourceRows || []) {
           source.sourcePage = rowsByKey[source.key]?.sourcePage ?? null;
@@ -6630,7 +6676,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.36-codal-period-alignment-guard',
+    version: 'v6.2.37-codal-netprofit-context-guard',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -6916,6 +6962,7 @@ async function runCodalPilot() {
     const arithmeticPeriodChecksFailed = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticPeriodChecksFailed || 0), 0);
     const arithmeticPeriodChecksNotAssessed = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticPeriodChecksNotAssessed || 0), 0);
     const arithmeticPeriodChecksTotal = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticPeriodChecksTotal || 0), 0);
+    const arithmeticPeriodChecksAssessed = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticPeriodChecksAssessed || 0), 0);
     report.summary = {
       specificNoticeCount: report.checks.specificPreparedData?.returnedCount ?? null,
       exactFooladIssuerNoticeCount: report.checks.specificPreparedData?.exactIssuerRecordCount ?? null,
@@ -6945,6 +6992,7 @@ async function runCodalPilot() {
       primaryStatementArithmeticPeriodChecksPassed: arithmeticPeriodChecksPassed,
       primaryStatementArithmeticPeriodChecksFailed: arithmeticPeriodChecksFailed,
       primaryStatementArithmeticPeriodChecksNotAssessed: arithmeticPeriodChecksNotAssessed,
+      primaryStatementArithmeticPeriodChecksAssessed: arithmeticPeriodChecksAssessed,
       primaryStatementArithmeticPeriodChecksTotal: arithmeticPeriodChecksTotal,
       primaryStatementNumericExtractionDiagnosticOnly: true,
       pdfTextExtractionMeansFinancialStatementVerified: false,
@@ -6957,7 +7005,7 @@ async function runCodalPilot() {
     const exactCount = report.checks.specificPreparedData?.exactIssuerRecordCount ?? 0;
     const relatedCount = report.checks.specificPreparedData?.symbolLinkedOtherIssuerCount ?? 0;
     const financialNoticeCount = report.checks.specificPreparedData?.exactIssuerFinancialStatementNoticeCount ?? 0;
-    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ PDFهای دریافت و امضاشده: ${pdfBinaryOk}؛ PDFهای متن‌خوانی‌شده: ${pdfParsedOk}؛ صورت‌های مالی دارای سرنخ‌های محتوایی همساز: ${pdfContentCluesConsistent}؛ گزارش‌های تفسیری دارای سرنخ‌های تکمیلی: ${pdfSupplementaryCluesConsistent}؛ ردیف‌های عددی صورت مالی: ${numericRowsExtracted}؛ کنترل‌های حسابی کامل: ${arithmeticChecksPassed}؛ کنترل‌های ناقص/فاقد ردیف کافی: ${arithmeticChecksPartial + arithmeticChecksNotRun}؛ کنترل‌های دارای مغایرت واقعی: ${arithmeticChecksFailed}؛ دوره‌های قابل ارزیابیِ موفق: ${arithmeticPeriodChecksPassed}/${arithmeticPeriodChecksTotal}؛ دوره‌های فاقد برچسب هم‌تراز و ارزیابی‌نشده: ${arithmeticPeriodChecksNotAssessed}؛ دوره‌های دارای مغایرت واقعی: ${arithmeticPeriodChecksFailed}. هنوز هیچ داده بنیادی تأیید نشده است.`;
+    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ PDFهای دریافت و امضاشده: ${pdfBinaryOk}؛ PDFهای متن‌خوانی‌شده: ${pdfParsedOk}؛ صورت‌های مالی دارای سرنخ‌های محتوایی همساز: ${pdfContentCluesConsistent}؛ گزارش‌های تفسیری دارای سرنخ‌های تکمیلی: ${pdfSupplementaryCluesConsistent}؛ ردیف‌های عددی صورت مالی: ${numericRowsExtracted}؛ کنترل‌های حسابی کامل: ${arithmeticChecksPassed}؛ کنترل‌های ناقص/فاقد ردیف کافی: ${arithmeticChecksPartial + arithmeticChecksNotRun}؛ کنترل‌های دارای مغایرت واقعی: ${arithmeticChecksFailed}؛ دوره‌های قابل ارزیابیِ موفق: ${arithmeticPeriodChecksPassed}/${arithmeticPeriodChecksAssessed}؛ کل دوره‌های محاسباتی شامل ارزیابی‌نشده: ${arithmeticPeriodChecksTotal}؛ دوره‌های فاقد برچسب هم‌تراز و ارزیابی‌نشده: ${arithmeticPeriodChecksNotAssessed}؛ دوره‌های دارای مغایرت واقعی: ${arithmeticPeriodChecksFailed}. هنوز هیچ داده بنیادی تأیید نشده است.`;
     report.summaryText = summaryText;
     output.textContent = JSON.stringify(report, null, 2);
     status.textContent = summaryText;
