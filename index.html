@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.34</title>
+  <title>Smart Trader AI v6.2.35</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -359,7 +359,7 @@
   </section>
 
   <section class="card" id="codalPilotPanel">
-    <h2>پایلوت بنیادی — مرحله ۳: دریافت و متن‌خوانی PDF</h2>
+    <h2>پایلوت بنیادی — مرحله ۴: استخراج عددی و تطبیق اولیه صورت‌های مالی</h2>
     <p class="muted">این بخش فقط مسیر کشف اطلاعیه، تازگی فهرست، هویت گزارش، محتوای صورت مالی و دریافت باینری پیوست را بررسی می‌کند. پاسخ HTTP موفق به معنی صحت ناشر یا داده نیست. به رتبه‌بندی، امتیاز غربالگری، انتخاب نماد یا هشدارهای فعلی دست نمی‌زند و هیچ داده آزمایشی را وارد تصمیم معاملاتی نمی‌کند.</p>
     <div class="grid">
       <div class="metric"><small>نماد آزمایشی</small><strong>فولاد</strong></div>
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.34 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.35 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -6151,8 +6151,168 @@ function codalPilotExtractPeriodDates(value) {
 function codalPilotFlexiblePdfRegex(value) {
   const compact = codalPilotCompactPdfText(value);
   if (!compact) return null;
-  const escaped = Array.from(compact).map(ch => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*');
-  return new RegExp(escaped, 'i');
+  // PDF text can insert Arabic punctuation (e.g. Arabic comma) between label words.
+  const escaped = Array.from(compact).map(ch => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\p{P}\\p{Z}]*');
+  return new RegExp(escaped, 'iu');
+}
+
+function codalPilotParseGroupedFinancialAmounts(value, limit = 4) {
+  // Accept ordinary thousands separators and PDF.js output with spaces inside digit groups.
+  const source = String(value || '');
+  const pattern = /(?<![\d])(?:\(\s*)?-?\s*\d{1,3}(?:\s*,\s*\d(?:\s*\d){2})+(?:\s*\))?(?![\d])/g;
+  const results = [];
+  let match;
+  while ((match = pattern.exec(source)) && results.length < limit) {
+    const raw = match[0];
+    const negative = raw.includes('(') || /^\s*-/.test(raw);
+    const digits = raw.replace(/\s/g, '').replace(/[(),]/g, '').replace(/^-/, '');
+    const number = Number(digits);
+    if (!Number.isFinite(number) || !Number.isSafeInteger(number)) continue;
+    results.push({ raw: raw.trim(), value: negative ? -Math.abs(number) : number });
+  }
+  return results;
+}
+
+function codalPilotFindNearbyFinancialUnit(textBeforeRow) {
+  const compact = codalPilotCompactPdfText(textBeforeRow || '');
+  const specificPatterns = [
+    ['میلیارد ریال', 'میلیاردریال'],
+    ['میلیون ریال', 'میلیونریال'],
+    ['هزار ریال', 'هزارریال'],
+    ['میلیون تومان', 'میلیونتومان'],
+    ['هزار تومان', 'هزارتومان']
+  ];
+  let best = null;
+  for (const [label, needle] of specificPatterns) {
+    const index = compact.lastIndexOf(needle);
+    if (index >= 0 && (!best || index > best.index)) best = { label, index };
+  }
+  if (best) return best.label;
+  if (compact.includes('تومان')) return 'تومان';
+  if (compact.includes('ریال')) return 'ریال';
+  return null;
+}
+
+function codalPilotExtractStatementNumericRows(text, expectedNotice, documentRole) {
+  if (documentRole !== 'financial_statements_document') {
+    return { applicable: false, reason: 'فایل گزارش تفسیری یا سند غیر اصلی است؛ ارقام آن به‌عنوان صورت مالی اصلی استخراج نمی‌شوند.', rows: [], arithmeticChecks: [] };
+  }
+  const definitions = [
+    { key: 'revenue', label: 'درآمدهای عملیاتی', aliases: ['درآمدهای عملیاتی', 'درامدهای عملیاتی'] },
+    { key: 'costOfRevenue', label: 'بهای تمام‌شده درآمدهای عملیاتی', aliases: ['بهای تمام شده درآمدهای عملیاتی', 'بهای تمام شده درامدهای عملیاتی'] },
+    { key: 'grossProfit', label: 'سود ناخالص', aliases: ['سود ناخالص'] },
+    { key: 'sellingAdministrativeExpense', label: 'هزینه‌های فروش، اداری و عمومی', aliases: ['هزینه های فروش، اداری و عمومی', 'های فروش، اداری و عمومی هزینه'] },
+    { key: 'otherOperatingIncome', label: 'سایر درآمدها', aliases: ['سایر درآمدها', 'سایر درامدها'] },
+    { key: 'otherOperatingExpense', label: 'سایر هزینه‌ها', aliases: ['سایر هزینه ها', 'ها سایر هزینه'] },
+    { key: 'operatingProfit', label: 'سود عملیاتی', aliases: ['سود عملیاتی'] },
+    { key: 'financeCost', label: 'هزینه‌های مالی', aliases: ['هزینه های مالی', 'های مالی هزینه'] },
+    { key: 'nonOperatingNet', label: 'سایر درآمدها و هزینه‌های غیرعملیاتی', aliases: ['سایر درآمدها و هزینه های غیرعملیاتی', 'های غیرعملیاتی سایر درامدها و هزینه'] },
+    { key: 'profitBeforeTax', label: 'سود قبل از مالیات', aliases: ['سود قبل از مالیات'] },
+    { key: 'incomeTax', label: 'هزینه مالیات بر درآمد', aliases: ['هزینه مالیات بر درآمد', 'هزینه مالیات بر درامد'] },
+    { key: 'netProfit', label: 'سود خالص', aliases: ['سود خالص'] }
+  ];
+  const expectedDate = codalPilotExtractPeriodDates(expectedNotice?.title || '')[0] || '';
+  const canonicalDate = value => String(value || '').replace(/\D/g, '');
+  const rows = [];
+
+  for (const definition of definitions) {
+    const candidates = [];
+    for (const alias of definition.aliases) {
+      const basePattern = codalPilotFlexiblePdfRegex(alias);
+      if (!basePattern) continue;
+      const pattern = new RegExp(basePattern.source, 'giu');
+      let match;
+      while ((match = pattern.exec(text))) {
+        const after = text.slice(match.index + match[0].length, match.index + match[0].length + 300);
+        const amountTokens = codalPilotParseGroupedFinancialAmounts(after, 3);
+        if (amountTokens.length < 2) continue;
+        const before = text.slice(Math.max(0, match.index - 1800), match.index);
+        const nearbyDates = codalPilotExtractPeriodDates(before);
+        const expectedIndex = expectedDate ? nearbyDates.findIndex(date => canonicalDate(date) === canonicalDate(expectedDate)) : -1;
+        const comparativeDate = expectedIndex >= 0 ? (nearbyDates[expectedIndex + 1] || null) : (nearbyDates.at(-1) || null);
+        const nearbyUnit = codalPilotFindNearbyFinancialUnit(before);
+        const score = 100 + Math.min(amountTokens.length, 3) * 10 + (expectedIndex >= 0 ? 18 : 0) + (nearbyUnit ? 8 : 0);
+        candidates.push({
+          score,
+          matchIndex: match.index,
+          matchedAlias: alias,
+          amountTokens,
+          currentPeriod: expectedIndex >= 0 ? expectedDate : null,
+          comparativePeriod: comparativeDate,
+          unit: nearbyUnit,
+          snippet: text.slice(Math.max(0, match.index - 90), Math.min(text.length, match.index + 210)).replace(/\s+/g, ' ').trim().slice(0, 300)
+        });
+      }
+      if (candidates.length > 20) break;
+    }
+    candidates.sort((a, b) => b.score - a.score || a.matchIndex - b.matchIndex);
+    const selected = candidates[0];
+    if (selected) {
+      rows.push({
+        key: definition.key,
+        label: definition.label,
+        matchedAlias: selected.matchedAlias,
+        sourceOffset: selected.matchIndex,
+        values: selected.amountTokens.slice(0, 2).map(item => item.value),
+        rawValues: selected.amountTokens.slice(0, 2).map(item => item.raw),
+        currentPeriod: selected.currentPeriod,
+        comparativePeriod: selected.comparativePeriod,
+        unit: selected.unit,
+        evidence: selected.snippet,
+        extractionStatus: selected.currentPeriod && selected.unit ? 'row_values_with_local_period_and_unit_clues' : 'row_values_found_context_incomplete'
+      });
+    }
+  }
+
+  const byKey = Object.fromEntries(rows.map(row => [row.key, row]));
+  const arithmeticChecks = [];
+  const checks = [
+    { key: 'grossProfitReconciliation', label: 'سود ناخالص = درآمد عملیاتی + بهای تمام‌شده', target: 'grossProfit', components: ['revenue', 'costOfRevenue'] },
+    { key: 'operatingProfitReconciliation', label: 'سود عملیاتی = سود ناخالص + هزینه فروش/اداری + سایر درآمدها + سایر هزینه‌ها', target: 'operatingProfit', components: ['grossProfit', 'sellingAdministrativeExpense', 'otherOperatingIncome', 'otherOperatingExpense'] },
+    { key: 'profitBeforeTaxReconciliation', label: 'سود قبل از مالیات = سود عملیاتی + هزینه مالی + خالص سایر اقلام غیرعملیاتی', target: 'profitBeforeTax', components: ['operatingProfit', 'financeCost', 'nonOperatingNet'] },
+    { key: 'netProfitReconciliation', label: 'سود خالص = سود قبل از مالیات + هزینه مالیات', target: 'netProfit', components: ['profitBeforeTax', 'incomeTax'] }
+  ];
+  for (const check of checks) {
+    const target = byKey[check.target];
+    const components = check.components.map(key => byKey[key]);
+    if (!target || components.some(row => !row || row.values.length < 2) || target.values.length < 2) {
+      arithmeticChecks.push({ key: check.key, label: check.label, status: 'not_checked_missing_rows' });
+      continue;
+    }
+    const periods = [];
+    for (let periodIndex = 0; periodIndex < 2; periodIndex++) {
+      const actual = target.values[periodIndex];
+      const calculated = components.reduce((sum, row) => sum + row.values[periodIndex], 0);
+      const difference = actual - calculated;
+      periods.push({ period: periodIndex === 0 ? target.currentPeriod : target.comparativePeriod, actual, calculated, difference, withinRoundingTolerance: Math.abs(difference) <= 2 });
+    }
+    arithmeticChecks.push({ key: check.key, label: check.label, status: periods.every(item => item.withinRoundingTolerance) ? 'passed_within_2_source_units' : 'mismatch_manual_review', periods });
+  }
+
+  const units = [...new Set(rows.map(row => row.unit).filter(Boolean))];
+  const periodPairs = [...new Set(rows.map(row => `${row.currentPeriod || ''}|${row.comparativePeriod || ''}`).filter(pair => pair !== '|'))];
+  const numericRowsWithTwoValues = rows.filter(row => row.values.length === 2).length;
+  const arithmeticPeriodResults = arithmeticChecks.flatMap(item => item.periods || []);
+  return {
+    applicable: true,
+    numericRowsFound: rows.length,
+    numericRowsWithTwoValues,
+    unitLabelsObservedNearRows: units,
+    rowUnitsConsistent: units.length === 1 && rows.every(row => Boolean(row.unit)),
+    periodPairs,
+    periodPairsConsistent: periodPairs.length === 1 && rows.every(row => Boolean(row.currentPeriod && row.comparativePeriod)),
+    rows,
+    arithmeticChecks,
+    arithmeticChecksPassed: arithmeticChecks.filter(item => item.status === 'passed_within_2_source_units').length,
+    arithmeticChecksFailed: arithmeticChecks.filter(item => item.status === 'mismatch_manual_review').length,
+    arithmeticChecksNotRun: arithmeticChecks.filter(item => item.status === 'not_checked_missing_rows').length,
+    arithmeticPeriodChecksTotal: arithmeticPeriodResults.length,
+    arithmeticPeriodChecksPassed: arithmeticPeriodResults.filter(item => item.withinRoundingTolerance).length,
+    arithmeticPeriodChecksFailed: arithmeticPeriodResults.filter(item => !item.withinRoundingTolerance).length,
+    diagnosticOnly: true,
+    scoringEligible: false,
+    limitation: 'استخراج دو مقدار از متن PDF و تطبیق حسابی اولیه است؛ تا تطبیق جدول اصلی، ستون‌های دوره، واحد یکنواخت، مستقل/تلفیقی، اصلاحیه و داده ساختاریافته، این ارقام تأییدشده یا قابل ورود به امتیاز بنیادی نیستند.'
+  };
 }
 
 function codalPilotPdfEvidence(text, expectedNotice, fileName) {
@@ -6235,6 +6395,7 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName) {
     && identityAndPeriodSupported && unitSupported && enoughLineItems;
   const supplementaryContentCluesConsistent = documentRole === 'interpretive_performance_report'
     && identityAndPeriodSupported && unitSupported && enoughLineItems;
+  const numericalExtraction = codalPilotExtractStatementNumericRows(normalizedText, expectedNotice, documentRole);
 
   return {
     documentRole,
@@ -6255,6 +6416,7 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName) {
     companyRoleMentions,
     financialLineItemEvidenceCount: financialLineItemEvidence.length,
     financialLineItemEvidence,
+    numericalExtraction,
     contentCluesConsistent: Boolean(contentCluesConsistent),
     supplementaryContentCluesConsistent: Boolean(supplementaryContentCluesConsistent),
     contentValidationStatus: contentCluesConsistent
@@ -6276,18 +6438,30 @@ async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
     const maxPages = Math.min(pdf.numPages, 120);
     const pagePreviews = [];
     const textParts = [];
+    const pageTextRanges = [];
+    let runningTextOffset = 0;
     let extractedPageCount = 0;
     for (let pageNumber = 1; pageNumber <= maxPages; pageNumber++) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
       const pageText = content.items.map(item => item && typeof item.str === 'string' ? item.str : '').filter(Boolean).join(' ');
+      const normalizedPageText = codalPilotNormalizeDigits(codalPilotNormalizePdfText(pageText));
+      pageTextRanges.push({ page: pageNumber, start: runningTextOffset, end: runningTextOffset + normalizedPageText.length });
       textParts.push(pageText);
+      runningTextOffset += normalizedPageText.length + 1;
       extractedPageCount++;
       if (pageNumber <= 3) pagePreviews.push({ page: pageNumber, textLength: pageText.length, preview: pageText.slice(0, 1200) });
       if (page.cleanup) page.cleanup();
     }
     const allText = textParts.join('\n');
-    const evidence = codalPilotPdfEvidence(allText, selectedNotice, fileMeta.fileName || '');
+    const normalizedAllText = textParts.map(pageText => codalPilotNormalizeDigits(codalPilotNormalizePdfText(pageText))).join('\n');
+    const evidence = codalPilotPdfEvidence(normalizedAllText, selectedNotice, fileMeta.fileName || '');
+    if (evidence?.numericalExtraction?.rows?.length) {
+      for (const row of evidence.numericalExtraction.rows) {
+        const sourcePage = pageTextRanges.find(range => row.sourceOffset >= range.start && row.sourceOffset <= range.end);
+        row.sourcePage = sourcePage?.page ?? null;
+      }
+    }
     const metadata = await pdf.getMetadata().catch(() => null);
     return {
       parser: 'Mozilla PDF.js',
@@ -6358,7 +6532,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.34-codal-pdf-normalization',
+    version: 'v6.2.35-codal-primary-numeric-rows',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -6634,6 +6808,12 @@ async function runCodalPilot() {
     const pdfParsedOk = (report.checks.attachments?.items || []).filter(row => row.pdfExtraction?.parseOk).length;
     const pdfContentCluesConsistent = (report.checks.attachments?.items || []).filter(row => row.pdfExtraction?.evidence?.contentCluesConsistent).length;
     const pdfSupplementaryCluesConsistent = (report.checks.attachments?.items || []).filter(row => row.pdfExtraction?.evidence?.supplementaryContentCluesConsistent).length;
+    const primaryNumericExtractions = (report.checks.attachments?.items || []).map(row => row.pdfExtraction?.evidence?.numericalExtraction).filter(row => row?.applicable);
+    const numericRowsExtracted = primaryNumericExtractions.reduce((sum, row) => sum + (row.numericRowsFound || 0), 0);
+    const arithmeticChecksPassed = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticChecksPassed || 0), 0);
+    const arithmeticChecksFailed = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticChecksFailed || 0), 0);
+    const arithmeticPeriodChecksPassed = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticPeriodChecksPassed || 0), 0);
+    const arithmeticPeriodChecksTotal = primaryNumericExtractions.reduce((sum, row) => sum + (row.arithmeticPeriodChecksTotal || 0), 0);
     report.summary = {
       specificNoticeCount: report.checks.specificPreparedData?.returnedCount ?? null,
       exactFooladIssuerNoticeCount: report.checks.specificPreparedData?.exactIssuerRecordCount ?? null,
@@ -6655,6 +6835,12 @@ async function runCodalPilot() {
       pdfTextExtractionSuccessful: pdfParsedOk,
       pdfsWithConsistentIssuerPeriodUnitAndFinancialLineClues: pdfContentCluesConsistent,
       supplementaryReportsWithConsistentContentClues: pdfSupplementaryCluesConsistent,
+      primaryStatementNumericRowsExtracted: numericRowsExtracted,
+      primaryStatementArithmeticChecksPassed: arithmeticChecksPassed,
+      primaryStatementArithmeticChecksFailed: arithmeticChecksFailed,
+      primaryStatementArithmeticPeriodChecksPassed: arithmeticPeriodChecksPassed,
+      primaryStatementArithmeticPeriodChecksTotal: arithmeticPeriodChecksTotal,
+      primaryStatementNumericExtractionDiagnosticOnly: true,
       pdfTextExtractionMeansFinancialStatementVerified: false,
       binaryDownloadMeansContentVerified: false,
       fundamentalScoringEnabled: false,
@@ -6665,7 +6851,7 @@ async function runCodalPilot() {
     const exactCount = report.checks.specificPreparedData?.exactIssuerRecordCount ?? 0;
     const relatedCount = report.checks.specificPreparedData?.symbolLinkedOtherIssuerCount ?? 0;
     const financialNoticeCount = report.checks.specificPreparedData?.exactIssuerFinancialStatementNoticeCount ?? 0;
-    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ PDFهای دریافت و امضاشده: ${pdfBinaryOk}؛ PDFهای متن‌خوانی‌شده: ${pdfParsedOk}؛ صورت‌های مالی دارای سرنخ‌های محتوایی همساز: ${pdfContentCluesConsistent}؛ گزارش‌های تفسیری دارای سرنخ‌های تکمیلی: ${pdfSupplementaryCluesConsistent}. هنوز هیچ داده بنیادی تأیید نشده است.`;
+    const summaryText = `اطلاعیه‌ها: ${specificRows.length}؛ ناشر دقیق فولاد مبارکه: ${exactCount}؛ ناشران مرتبط دیگر: ${relatedCount}؛ اطلاعیه صورت مالی ناشر دقیق: ${financialNoticeCount}؛ PDFهای دریافت و امضاشده: ${pdfBinaryOk}؛ PDFهای متن‌خوانی‌شده: ${pdfParsedOk}؛ صورت‌های مالی دارای سرنخ‌های محتوایی همساز: ${pdfContentCluesConsistent}؛ گزارش‌های تفسیری دارای سرنخ‌های تکمیلی: ${pdfSupplementaryCluesConsistent}؛ ردیف‌های عددی صورت مالی: ${numericRowsExtracted}؛ تطبیق‌های حسابی بین‌دوره‌ای موفق: ${arithmeticPeriodChecksPassed}/${arithmeticPeriodChecksTotal}. هنوز هیچ داده بنیادی تأیید نشده است.`;
     report.summaryText = summaryText;
     output.textContent = JSON.stringify(report, null, 2);
     status.textContent = summaryText;
