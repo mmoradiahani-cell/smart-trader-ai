@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.70</title>
+  <title>Smart Trader AI v6.2.71</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.70 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.71 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -8299,6 +8299,8 @@ function codalPilotPdfEvidence(text, expectedNotice, fileName, pageTexts = [], l
   const raw = String(text || '');
   const normalizedText = codalPilotNormalizeDigits(codalPilotNormalizePdfText(raw));
   const compactText = codalPilotCompactPdfText(raw);
+
+  // Resolve the PDF role before building any diagnostics that consume it.
   const expectedDates = codalPilotExtractPeriodDates(expectedNotice?.title || '');
   const foundDates = codalPilotExtractPeriodDates(raw);
   const expectedPeriod = expectedDates[0] || '';
@@ -8956,7 +8958,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.70-codal-notice-pdf-metadata-provenance-matrix',
+    version: 'v6.2.71-codal-pdf-document-role-initialization-fix',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
