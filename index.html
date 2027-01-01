@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.77</title>
+  <title>Smart Trader AI v6.2.78</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.77 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.78 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -8982,7 +8982,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.77-codal-peer-html-excel-attachment-probe',
+    version: 'v6.2.78-codal-raw-notice-attachment-schema-audit',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -9408,6 +9408,7 @@ async function runCodalPilot() {
       let peerNonPdfBinaryAttempts = 0;
       const peerNonPdfBinaryLimit = 4;
       for (const peer of peerAttachmentProbeCandidates) {
+        const peerRawNotice = specificRawRows.find(raw => String(codalPilotRecordMeta(raw).tracingNo || '') === String(peer.tracingNo));
         const peerResult = {
           notice: {
             symbol: peer.symbol,
@@ -9421,6 +9422,7 @@ async function runCodalPilot() {
           tracingNoIndex: { transportOk: false },
           mainTableRowIDIndex: { transportOk: false },
           crossIndex: { status: 'not_assessed', sharedAttachmentIds: [] },
+          rawNoticeRecordEvidence: peerRawNotice ? codalPilotRawContentShape(peerRawNotice, 4) : { available: false, reason: 'matching raw notice record not found in the fetched prepared-data response' },
           nonPdfContentProbes: []
         };
         let peerTracingItems = [];
@@ -9431,6 +9433,8 @@ async function runCodalPilot() {
           peerResult.tracingNoIndex = {
             transportOk: true,
             returnedCount: peerTracingItems.length,
+            rawResponseShape: codalPilotRawContentShape(peerPayload, 4),
+            rawItemShapes: peerTracingItems.slice(0, 12).map((item, index) => ({ index, shape: codalPilotRawContentShape(item, 3) })),
             items: peerTracingItems.slice(0, 12).map(item => ({
               id: item.id ?? item.attachmentId ?? item.attachmentID ?? null,
               fileName: item.fileName || '',
@@ -9448,6 +9452,8 @@ async function runCodalPilot() {
           peerResult.mainTableRowIDIndex = {
             transportOk: true,
             returnedCount: peerRowItems.length,
+            rawResponseShape: codalPilotRawContentShape(peerRowPayload, 4),
+            rawItemShapes: peerRowItems.slice(0, 12).map((item, index) => ({ index, shape: codalPilotRawContentShape(item, 3) })),
             items: peerRowItems.slice(0, 12).map(item => ({
               id: item.id ?? item.attachmentId ?? item.attachmentID ?? null,
               fileName: item.fileName || '',
@@ -9544,7 +9550,9 @@ async function runCodalPilot() {
         candidates: peerAttachmentProbeResults,
         diagnosticOnly: true,
         noScoringImpact: true,
-        note: 'پرچم‌های عددی اطلاعیه فقط سرنخ‌اند. دریافت محتوای HTML/Excel تنها وقتی انجام می‌شود که فایل با شناسه مشترک در هر دو فهرست و rowOrder واقعی در فهرست TracingNo پیدا شود. PDFها در این مرحله دوباره دانلود نمی‌شوند؛ امضای ZIP/OLE فقط نوع کانتینر را نشان می‌دهد و به‌معنای تجزیه workbook نیست.'
+        rawSchemaAudit: true,
+        rawNoticeAndAttachmentResponseShapesCaptured: true,
+        note: 'در این نسخه ساختار خام رکورد هر اطلاعیه همتا و پاسخ کامل هر دو فهرست پیوست، به‌همراه ساختار آیتم‌ها ثبت می‌شود تا فیلدهای واقعی و تفاوت schema قابل بررسی باشد. پرچم‌های عددی اطلاعیه فقط سرنخ‌اند. دریافت محتوای HTML/Excel تنها وقتی انجام می‌شود که فایل با شناسه مشترک در هر دو فهرست و rowOrder واقعی در فهرست TracingNo پیدا شود. PDFها دوباره دانلود نمی‌شوند؛ امضای ZIP/OLE فقط نوع کانتینر را نشان می‌دهد و به‌معنای تجزیه workbook نیست.'
       };
 
       // E) The CODAL search API may fail in browser fetch because of CORS or network restrictions.
