@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.74</title>
+  <title>Smart Trader AI v6.2.75</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.74 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.75 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -8958,7 +8958,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.74-codal-notice-serial-excel-fallback-diagnostics',
+    version: 'v6.2.75-codal-raw-notice-field-map-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -9018,6 +9018,65 @@ async function runCodalPilot() {
         usableSerialFieldCount: serialFieldEntries.filter(item => item.looksLikeSerial).length,
         diagnosticOnly: true,
         note: 'فقط فیلدهای واقعی پاسخ GetPreparedData که نام آن‌ها شامل serial است بررسی می‌شوند؛ نبودن این فیلدها به معنی نبود سریال در سایر مسیرهای کدال نیست.'
+      };
+      // v6.2.75: inventory the selected raw notice fields without assuming that
+      // TracingNo, MainTableRowID, or recordID is an Excel LetterSerial.
+      const rawNoticeFieldInventory = (raw, maxDepth = 3) => {
+        const rootKeys = raw && typeof raw === 'object' ? Object.keys(raw) : [];
+        const scalarFields = [];
+        const objectShapes = [];
+        const walk = (value, prefix = '', depth = 0) => {
+          if (!value || typeof value !== 'object' || depth > maxDepth) return;
+          for (const [key, child] of Object.entries(value)) {
+            const path = prefix ? `${prefix}.${key}` : key;
+            if (child === null || ['string', 'number', 'boolean'].includes(typeof child)) {
+              if (/(html|excel|file|content|serial|letter|report|attach|tracing|table|id|type|pdf|xml)/i.test(key)) {
+                scalarFields.push({ keyPath: path, value: String(child).slice(0, 180), valueType: child === null ? 'null' : typeof child });
+              }
+            } else if (Array.isArray(child)) {
+              objectShapes.push({ keyPath: path, type: 'array', length: child.length, firstItemKeys: child[0] && typeof child[0] === 'object' ? Object.keys(child[0]).slice(0, 30) : [] });
+              if (depth < maxDepth && child.length && child[0] && typeof child[0] === 'object') walk(child[0], `${path}[0]`, depth + 1);
+            } else if (typeof child === 'object') {
+              objectShapes.push({ keyPath: path, type: 'object', keys: Object.keys(child).slice(0, 40) });
+              walk(child, path, depth + 1);
+            }
+            if (scalarFields.length >= 100 || objectShapes.length >= 50) return;
+          }
+        };
+        walk(raw);
+        return { rootKeys, scalarFields, objectShapes, truncated: scalarFields.length >= 100 || objectShapes.length >= 50 };
+      };
+      const selectedRawFieldInventory = rawNoticeFieldInventory(selectedRawNotice);
+      const peerRawNoticeInventories = specificRawRows
+        .filter(raw => {
+          const meta = codalPilotRecordMeta(raw);
+          return codalPilotIsFooladIssuer(meta) && (Number(meta.hasHtml || 0) > 0 || Number(meta.hasExcel || 0) > 0);
+        })
+        .slice(0, 8)
+        .map(raw => {
+          const meta = codalPilotRecordMeta(raw);
+          const inventory = rawNoticeFieldInventory(raw, 2);
+          return {
+            tracingNo: meta.tracingNo,
+            mainTableRowID: meta.mainTableRowID,
+            recordID: meta.recordID,
+            title: meta.title,
+            hasHtml: meta.hasHtml,
+            hasExcel: meta.hasExcel,
+            hasPdf: meta.hasPdf,
+            rootKeys: inventory.rootKeys,
+            contentRelatedScalarFields: inventory.scalarFields,
+            nestedObjectShapes: inventory.objectShapes
+          };
+        });
+      report.checks.noticeRawFieldInventory = {
+        selectedNoticeTracingNo: statementAttachmentCandidate?.tracingNo || null,
+        selectedNoticeMainTableRowID: statementAttachmentCandidate?.mainTableRowID || null,
+        selectedNoticeRecordID: statementAttachmentCandidate?.recordID || null,
+        selectedNotice: selectedRawFieldInventory,
+        peerExactIssuerNoticesWithHtmlOrExcelFlags: peerRawNoticeInventories,
+        diagnosticOnly: true,
+        note: 'این فهرست فقط ساختار واقعی رکوردهای GetPreparedData را ثبت می‌کند. هیچ شناسه‌ای به‌عنوان LetterSerial فرض نمی‌شود و هیچ مسیر یا endpoint جدیدی از روی نام فیلدها حدس زده نمی‌شود.'
       };
       report.checks.specificPreparedData = {
         transportOk: true,
