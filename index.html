@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.72</title>
+  <title>Smart Trader AI v6.2.73</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.72 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.73 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -8958,7 +8958,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.72-codal-pdf-document-role-declaration-order-fix',
+    version: 'v6.2.73-codal-html-excel-attachment-readiness-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -9148,9 +9148,25 @@ async function runCodalPilot() {
             } else if (extensionSuggestsPdf && binary.looksLikePdf) {
               pdfExtraction = { parseOk: false, skipped: true, reason: 'پیوند TracingNo فایل با اطلاعیه منتخب تأیید نشد.' };
             }
+            const normalizedExtension = fileExtension.replace(/^\./, '');
+            const extensionSuggestsExcel = ['xlsx', 'xls', 'xlsm'].includes(normalizedExtension) || /\.(?:xlsx|xlsm?)(?:$|[?#])/i.test(fileName);
+            const extensionSuggestsHtml = ['html', 'htm'].includes(normalizedExtension) || /\.(?:html?)(?:$|[?#])/i.test(fileName);
+            const fileFormatEvidence = {
+              declaredExtension: normalizedExtension || null,
+              declaredMime: meta.mime || null,
+              signatureLooksLikePdf: Boolean(binary.looksLikePdf),
+              signatureLooksLikeZip: Boolean(binary.looksLikeZip),
+              signatureLooksLikeOleWorkbook: Boolean(binary.looksLikeOle),
+              signatureLooksLikeHtml: /^\s*(?:<!doctype|<html|<table|<div)/i.test(binary.signatureAscii || ''),
+              extensionSuggestsExcel,
+              extensionSuggestsHtml,
+              excelContainerSignatureConsistent: extensionSuggestsExcel ? Boolean(binary.looksLikeZip || binary.looksLikeOle) : null,
+              htmlSignatureConsistent: extensionSuggestsHtml ? /^\s*(?:<!doctype|<html|<table|<div)/i.test(binary.signatureAscii || '') : null,
+              contentParsingStatus: extensionSuggestsExcel ? 'workbook_binary_detected_parser_not_implemented' : extensionSuggestsHtml ? 'html_binary_detected_parser_not_implemented' : extensionSuggestsPdf ? (pdfExtraction?.parseOk ? 'pdf_text_extracted' : 'pdf_text_not_extracted') : 'format_not_supported_by_current_pilot'
+            };
             const binaryReport = { ...binary };
             delete binaryReport.bytes;
-            attachmentChecks.push({ ...meta, binary: binaryReport, pdfSignatureMatchesExtension: extensionSuggestsPdf ? Boolean(binary.looksLikePdf) : null, pdfExtraction });
+            attachmentChecks.push({ ...meta, binary: binaryReport, fileFormatEvidence, pdfSignatureMatchesExtension: extensionSuggestsPdf ? Boolean(binary.looksLikePdf) : null, pdfExtraction });
           } catch (error) {
             attachmentChecks.push({ ...meta, binary: { ok: false, error: error.message }, pdfSignatureMatchesExtension: false, pdfExtraction: null });
           }
@@ -9163,7 +9179,12 @@ async function runCodalPilot() {
           processingLimit: attachmentProcessingLimit,
           items: attachmentChecks,
           pdfAttachmentCount: attachmentChecks.filter(row => row.extensionSuggestsPdf).length,
-          pdfSignatureValidCount: attachmentChecks.filter(row => row.extensionSuggestsPdf && row.binary?.looksLikePdf).length
+          pdfSignatureValidCount: attachmentChecks.filter(row => row.extensionSuggestsPdf && row.binary?.looksLikePdf).length,
+          htmlAttachmentCount: attachmentChecks.filter(row => row.fileFormatEvidence?.extensionSuggestsHtml).length,
+          htmlSignatureConsistentCount: attachmentChecks.filter(row => row.fileFormatEvidence?.htmlSignatureConsistent === true).length,
+          excelAttachmentCount: attachmentChecks.filter(row => row.fileFormatEvidence?.extensionSuggestsExcel).length,
+          excelContainerSignatureConsistentCount: attachmentChecks.filter(row => row.fileFormatEvidence?.excelContainerSignatureConsistent === true).length,
+          unsupportedOrUnparsedFormatCount: attachmentChecks.filter(row => ['workbook_binary_detected_parser_not_implemented','html_binary_detected_parser_not_implemented','format_not_supported_by_current_pilot'].includes(row.fileFormatEvidence?.contentParsingStatus)).length
         };
       } catch (error) {
         report.checks.attachments = { transportOk: false, error: error.message };
@@ -9294,6 +9315,16 @@ async function runCodalPilot() {
       note: 'این گزارش فقط اختلاف یا اشتراک دو فهرست را در همین اجرا ثبت می‌کند؛ از اختلاف شناسه‌ها علت فنی، مرجع معتبرتر یا رد/تأیید واقعی پیوست استنباط نمی‌شود. فایل دریافت‌شده یا متن‌خوانی‌شده بدون تطبیق مستقل شناسه‌ها، پیوند تأییدشده محسوب نمی‌شود.'
     };
     report.checks.attachmentIndexReconciliation = attachmentIndexReconciliation;
+    report.checks.htmlExcelAttachmentReadiness = {
+      htmlAttachmentsDeclaredByNotice: Number(attachmentCandidate?.hasHtml || 0),
+      excelAttachmentsDeclaredByNotice: Number(attachmentCandidate?.hasExcel || 0),
+      htmlFilesFoundInAttachmentIndex: (report.checks.attachments?.items || []).filter(row => row.fileFormatEvidence?.extensionSuggestsHtml).length,
+      excelFilesFoundInAttachmentIndex: (report.checks.attachments?.items || []).filter(row => row.fileFormatEvidence?.extensionSuggestsExcel).length,
+      htmlContentParsed: false,
+      excelWorkbookContentParsed: false,
+      status: 'availability_and_signature_diagnostics_only',
+      note: 'وجود hasHtml/hasExcel در رکورد اطلاعیه، به‌تنهایی فایل قابل‌دریافت یا محتوای قابل‌خواندن را ثابت نمی‌کند. این نسخه فقط نوع اعلام‌شده، فراداده پیوست و امضای باینری را ثبت می‌کند؛ استخراج جدول HTML و سلول‌های XLS/XLSX هنوز پیاده‌سازی نشده و هیچ داده‌ای با PDF تطبیق داده نمی‌شود.'
+    };
     const attachmentLinkedStatementCandidates = attachmentRowsByTracingNo.filter(row => {
       const evidence = row.pdfExtraction?.evidence;
       return Boolean(
