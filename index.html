@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.76</title>
+  <title>Smart Trader AI v6.2.77</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.76 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.77 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -8982,7 +8982,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.76-codal-html-attachment-content-probe',
+    version: 'v6.2.77-codal-peer-html-excel-attachment-probe',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -9360,6 +9360,192 @@ async function runCodalPilot() {
       } else {
         report.checks.excelReportFromNoticeSerial = { skipped: true, reason: 'در رکورد خام اطلاعیه منتخب، فیلد serial قابل استفاده پیدا نشد؛ هیچ شماره‌ای حدس زده نشد.', diagnosticOnly: true };
       }
+
+      // E1) Inspect the metadata-only content-file route using the real selected TracingNo.
+      // This route is diagnostic only; it is never treated as the binary file download route.
+      try {
+        const contentFileMetadata = await api(`/Codal/GetContentFileByTracingNo/${encodeURIComponent(tracingNo)}`, 18000);
+        report.checks.contentFileMetadataProbe = {
+          transportOk: true,
+          requestedTracingNo: tracingNo,
+          rawShape: codalPilotRawContentShape(contentFileMetadata),
+          diagnosticOnly: true,
+          note: 'این مسیر فقط برای کشف فراداده و فیلدهای واقعی پاسخ بررسی می‌شود؛ محتوای فایل فقط از مسیر پیوستِ دارای rowOrder دریافت می‌شود و هیچ فیلدی به‌عنوان LetterSerial فرض نمی‌شود.'
+        };
+      } catch (error) {
+        report.checks.contentFileMetadataProbe = {
+          transportOk: false,
+          requestedTracingNo: tracingNo,
+          error: error.message || String(error),
+          diagnosticOnly: true,
+          note: 'خطای این مسیر علت فنی را به‌تنهایی مشخص نمی‌کند و مسیر دانلود پیوست را تغییر نمی‌دهد.'
+        };
+      }
+
+      // E2) Probe other exact-issuer notices whose own CODAL records declare HTML/Excel.
+      // Only attachments present in BOTH independent indexes are eligible for binary retrieval.
+      // PDF files are deliberately not re-downloaded here.
+      const peerAttachmentProbePool = specificRawRows
+        .map(raw => codalPilotRecordMeta(raw))
+        .filter(meta => codalPilotIsFooladIssuer(meta)
+          && (Number(meta.hasHtml || 0) > 0 || Number(meta.hasExcel || 0) > 0)
+          && Boolean(meta.tracingNo) && Boolean(meta.mainTableRowID)
+          && String(meta.tracingNo) !== String(tracingNo))
+        .sort((a, b) => codalPilotDateSortKey(b).localeCompare(codalPilotDateSortKey(a)))
+        .filter((meta, index, rows) => rows.findIndex(other => String(other.tracingNo) === String(meta.tracingNo)) === index);
+      const peerAttachmentProbeCandidates = [];
+      const addPeerProbeCandidate = meta => {
+        if (!meta || peerAttachmentProbeCandidates.length >= 3) return;
+        if (peerAttachmentProbeCandidates.some(item => String(item.tracingNo) === String(meta.tracingNo))) return;
+        peerAttachmentProbeCandidates.push(meta);
+      };
+      // Prefer a notice that declares both formats, then ensure separate HTML/Excel coverage when available.
+      addPeerProbeCandidate(peerAttachmentProbePool.find(meta => Number(meta.hasHtml || 0) > 0 && Number(meta.hasExcel || 0) > 0));
+      addPeerProbeCandidate(peerAttachmentProbePool.find(meta => Number(meta.hasHtml || 0) > 0));
+      addPeerProbeCandidate(peerAttachmentProbePool.find(meta => Number(meta.hasExcel || 0) > 0));
+      for (const meta of peerAttachmentProbePool) addPeerProbeCandidate(meta);
+      const peerAttachmentProbeResults = [];
+      let peerNonPdfBinaryAttempts = 0;
+      const peerNonPdfBinaryLimit = 4;
+      for (const peer of peerAttachmentProbeCandidates) {
+        const peerResult = {
+          notice: {
+            symbol: peer.symbol,
+            issuerName: peer.issuerName,
+            title: peer.title,
+            publishDateGregorian: peer.publishDateGregorian,
+            tracingNo: peer.tracingNo,
+            mainTableRowID: peer.mainTableRowID,
+            rawFlags: { hasHtmlReport: peer.hasHtml ?? null, hasExcelReport: peer.hasExcel ?? null, hasPDFReport: peer.hasPdf ?? null }
+          },
+          tracingNoIndex: { transportOk: false },
+          mainTableRowIDIndex: { transportOk: false },
+          crossIndex: { status: 'not_assessed', sharedAttachmentIds: [] },
+          nonPdfContentProbes: []
+        };
+        let peerTracingItems = [];
+        let peerRowItems = [];
+        try {
+          const peerPayload = await api(`/Codal/GetFileAttachmentByTracingNo/${encodeURIComponent(peer.tracingNo)}`, 18000);
+          peerTracingItems = responseArray(peerPayload, ['fileAttachment', 'attachments']);
+          peerResult.tracingNoIndex = {
+            transportOk: true,
+            returnedCount: peerTracingItems.length,
+            items: peerTracingItems.slice(0, 12).map(item => ({
+              id: item.id ?? item.attachmentId ?? item.attachmentID ?? null,
+              fileName: item.fileName || '',
+              fileExtension: item.fileExtension || '',
+              rowOrder: item.rowOrder ?? null,
+              mime: item.mime || ''
+            }))
+          };
+        } catch (error) {
+          peerResult.tracingNoIndex = { transportOk: false, error: error.message || String(error) };
+        }
+        try {
+          const peerRowPayload = await api(`/Codal/GetFileAttachmentByMainTableRowId/${encodeURIComponent(peer.mainTableRowID)}`, 18000);
+          peerRowItems = responseArray(peerRowPayload, ['fileAttachment', 'attachments']);
+          peerResult.mainTableRowIDIndex = {
+            transportOk: true,
+            returnedCount: peerRowItems.length,
+            items: peerRowItems.slice(0, 12).map(item => ({
+              id: item.id ?? item.attachmentId ?? item.attachmentID ?? null,
+              fileName: item.fileName || '',
+              fileExtension: item.fileExtension || '',
+              rowOrder: item.rowOrder ?? null,
+              mime: item.mime || ''
+            }))
+          };
+        } catch (error) {
+          peerResult.mainTableRowIDIndex = { transportOk: false, error: error.message || String(error) };
+        }
+        if (peerResult.tracingNoIndex.transportOk && peerResult.mainTableRowIDIndex.transportOk) {
+          const getAttachmentId = item => String(item?.id ?? item?.attachmentId ?? item?.attachmentID ?? '').trim();
+          const traceIds = [...new Set(peerTracingItems.map(getAttachmentId).filter(Boolean))];
+          const rowIdSet = new Set(peerRowItems.map(getAttachmentId).filter(Boolean));
+          const sharedIds = traceIds.filter(id => rowIdSet.has(id));
+          peerResult.crossIndex = {
+            status: traceIds.length === 0 && rowIdSet.size === 0 ? 'both_indexes_empty'
+              : traceIds.length === 0 || rowIdSet.size === 0 ? 'one_index_empty'
+              : sharedIds.length === 0 ? 'indexes_disagree_no_shared_ids'
+              : sharedIds.length === traceIds.length && sharedIds.length === rowIdSet.size ? 'indexes_match_exactly'
+              : 'indexes_partially_overlap',
+            tracingNoAttachmentIds: traceIds,
+            mainTableRowIDAttachmentIds: [...rowIdSet],
+            sharedAttachmentIds: sharedIds,
+            diagnosticOnly: true
+          };
+          for (const item of peerTracingItems) {
+            const attachmentId = getAttachmentId(item);
+            if (!attachmentId || !sharedIds.includes(attachmentId)) continue;
+            const fileName = String(item.fileName || '').replace(/^['"\s]+|['"\s]+$/g, '');
+            const declaredExtension = String(item.fileExtension || '').replace(/^\./, '').toLowerCase();
+            const filenameExtension = (fileName.match(/\.([a-z0-9]+)(?:$|[?#])/i) || [])[1] || '';
+            const extension = declaredExtension || filenameExtension.toLowerCase();
+            const extensionSuggestsHtml = ['html', 'htm'].includes(extension) || /\.html?(?:$|[?#])/i.test(fileName);
+            const extensionSuggestsExcel = ['xlsx', 'xls', 'xlsm'].includes(extension) || /\.(?:xlsx|xlsm?)(?:$|[?#])/i.test(fileName);
+            if (!extensionSuggestsHtml && !extensionSuggestsExcel) continue;
+            if (peerNonPdfBinaryAttempts >= peerNonPdfBinaryLimit) {
+              peerResult.nonPdfContentProbes.push({ attachmentId, fileName, extension, skipped: true, reason: 'سقف دریافت غیر-PDF در این اجرای تشخیصی تکمیل شده است.' });
+              continue;
+            }
+            const rowOrderRaw = item.rowOrder;
+            const rowOrder = Number(rowOrderRaw);
+            if (rowOrderRaw === null || rowOrderRaw === undefined || String(rowOrderRaw).trim() === '' || !Number.isFinite(rowOrder)) {
+              peerResult.nonPdfContentProbes.push({ attachmentId, fileName, extension, skipped: true, reason: 'rowOrder واقعی از فهرست TracingNo موجود نیست؛ هیچ مقدار جایگزینی حدس زده نشد.' });
+              continue;
+            }
+            peerNonPdfBinaryAttempts += 1;
+            try {
+              const binary = await codalPilotFetchBinary(`/Codal/GetAttachmentContentFileByTracingNoAndRowOrder/${encodeURIComponent(peer.tracingNo)}/${encodeURIComponent(rowOrder)}`, 22000);
+              const decodedPrefix = new TextDecoder('utf-8').decode(binary.bytes.slice(0, 512)).replace(/^\uFEFF/, '').trimStart();
+              const looksLikeHtml = /^(?:<!doctype\s+html|<html|<table|<div|<body)/i.test(decodedPrefix);
+              const htmlExtraction = extensionSuggestsHtml && looksLikeHtml ? (() => {
+                const htmlText = new TextDecoder('utf-8').decode(binary.bytes);
+                const preview = codalPilotTablePreview(htmlText);
+                return {
+                  parsed: true,
+                  decodedCharacterCount: htmlText.length,
+                  tableCount: preview.tableCount,
+                  title: preview.title,
+                  tablePreview: preview.preview,
+                  contentCluePreview: htmlText.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 900)
+                };
+              })() : null;
+              peerResult.nonPdfContentProbes.push({
+                attachmentId,
+                fileName,
+                extension,
+                rowOrder,
+                presentInBothIndexes: true,
+                requestedContentPath: `/Codal/GetAttachmentContentFileByTracingNoAndRowOrder/${encodeURIComponent(peer.tracingNo)}/${encodeURIComponent(rowOrder)}`,
+                binary: { ok: binary.ok, status: binary.status, contentType: binary.contentType, contentDisposition: binary.contentDisposition, byteLength: binary.byteLength, signatureHex: binary.signatureHex, signatureAscii: binary.signatureAscii, looksLikePdf: binary.looksLikePdf, looksLikeZip: binary.looksLikeZip, looksLikeOle: binary.looksLikeOle },
+                detectedFormat: binary.looksLikePdf ? 'pdf_signature' : looksLikeHtml ? 'html_signature' : binary.looksLikeZip ? 'zip_container_signature_possible_xlsx' : binary.looksLikeOle ? 'ole_container_signature_possible_xls' : 'unknown_signature',
+                htmlExtensionSignatureConsistent: extensionSuggestsHtml ? looksLikeHtml : null,
+                excelExtensionContainerConsistent: extensionSuggestsExcel ? Boolean(binary.looksLikeZip || binary.looksLikeOle) : null,
+                htmlExtraction,
+                excelWorkbookParsingStatus: extensionSuggestsExcel && (binary.looksLikeZip || binary.looksLikeOle) ? 'container_detected_workbook_parser_not_implemented' : null,
+                diagnosticOnly: true
+              });
+            } catch (error) {
+              peerResult.nonPdfContentProbes.push({ attachmentId, fileName, extension, rowOrder, presentInBothIndexes: true, binary: { ok: false, error: error.message || String(error) }, diagnosticOnly: true });
+            }
+            await sleep(200);
+          }
+        }
+        peerAttachmentProbeResults.push(peerResult);
+        await sleep(200);
+      }
+      report.checks.htmlExcelPeerNoticeProbe = {
+        candidateCount: peerAttachmentProbeCandidates.length,
+        maxCandidates: 3,
+        nonPdfBinaryDownloadAttempts: peerNonPdfBinaryAttempts,
+        nonPdfBinaryDownloadLimit: peerNonPdfBinaryLimit,
+        candidates: peerAttachmentProbeResults,
+        diagnosticOnly: true,
+        noScoringImpact: true,
+        note: 'پرچم‌های عددی اطلاعیه فقط سرنخ‌اند. دریافت محتوای HTML/Excel تنها وقتی انجام می‌شود که فایل با شناسه مشترک در هر دو فهرست و rowOrder واقعی در فهرست TracingNo پیدا شود. PDFها در این مرحله دوباره دانلود نمی‌شوند؛ امضای ZIP/OLE فقط نوع کانتینر را نشان می‌دهد و به‌معنای تجزیه workbook نیست.'
+      };
 
       // E) The CODAL search API may fail in browser fetch because of CORS or network restrictions.
       try {
