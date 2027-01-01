@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.78</title>
+  <title>Smart Trader AI v6.2.79</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -359,8 +359,8 @@
   </section>
 
   <section class="card" id="codalPilotPanel">
-    <h2>پایلوت بنیادی — مرحله ۵: شناسایی ساختار چهار صورت مالی و قواعد دوره‌های مقایسه‌ای</h2>
-    <p class="muted">این بخش فقط مسیر کشف اطلاعیه، تازگی فهرست، هویت گزارش، محتوای صورت مالی و دریافت باینری پیوست را بررسی می‌کند. پاسخ HTTP موفق به معنی صحت ناشر یا داده نیست. به رتبه‌بندی، امتیاز غربالگری، انتخاب نماد یا هشدارهای فعلی دست نمی‌زند و هیچ داده آزمایشی را وارد تصمیم معاملاتی نمی‌کند.</p>
+    <h2>پایلوت بنیادی — مرحله ۶: پل اتصال TracingNo به LetterSerial و محتوای گزارش</h2>
+    <p class="muted">این بخش مسیر شناسایی اطلاعیه، کنترل هویت و پیوست‌ها، و مهم‌تر از همه اتصال شماره پیگیری TSETMC به LetterSerial کدال را بررسی می‌کند. HTML و Excel گزارش از مسیر سریال اطلاعیه پیگیری می‌شوند، نه با حدس‌زدن شناسه پیوست. پاسخ HTTP موفق به‌تنهایی صحت محتوا را ثابت نمی‌کند و هیچ داده آزمایشی وارد امتیاز بنیادی یا رتبه‌بندی نمی‌شود.</p>
     <div class="grid">
       <div class="metric"><small>نماد آزمایشی</small><strong>فولاد</strong></div>
       <div class="metric"><small>شناسه یکتای TSETMC</small><strong>46348559193224090</strong></div>
@@ -368,11 +368,12 @@
     </div>
     <div class="pilot-actions">
       <button id="codalPilotRunBtn" type="button" onclick="runCodalPilot()">اجرای آزمایش دریافت گزارش</button>
+      <button id="codalPilotOpenSearchBtn" type="button" onclick="openCodalPilotSearch()" disabled>بازکردن پاسخ مستقیم جست‌وجوی کدال</button>
       <button id="codalPilotCopyBtn" type="button" onclick="copyCodalPilotReport()">کپی گزارش آزمایش</button>
     </div>
     <div id="codalPilotStatus" class="status" aria-live="polite">آزمایش هنوز اجرا نشده است. با اجرای آن، فقط درخواست‌های خواندنی به TSETMC و در صورت امکان کدال ارسال می‌شود.</div>
     <pre id="codalPilotOutput" class="pilot-output">در انتظار اجرای آزمایش...</pre>
-    <small class="muted">نکته: مسیرهای TSETMC و کدال APIهای عمومیِ بدون تضمین پایداری‌اند. خطای دسترسی یا CORS به معنی نبود گزارش نیست؛ فقط یعنی مرورگر نتوانسته آن مسیر را در این اجرا بخواند.</small>
+    <small class="muted">نکته: اگر درخواست جست‌وجوی کدال با Failed to fetch روبه‌رو شد، دکمه «بازکردن پاسخ مستقیم» همان URL را در زبانه جدید باز می‌کند تا مشخص شود مشکل فقط خواندن بین‌دامنه‌ای مرورگر است یا خود نشانی نیز در دسترس نیست. هیچ LetterSerial از روی TracingNo یا شناسه‌های دیگر ساخته نمی‌شود.</small>
   </section>
 
   <section class="card" id="marketHoursPanel">
@@ -654,7 +655,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.78 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.79 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -8972,17 +8973,27 @@ async function codalPilotFetchBinary(path, timeoutMs = 22000) {
   }
 }
 
+let codalPilotLastTracingNo = '';
+function openCodalPilotSearch() {
+  if (!codalPilotLastTracingNo) return;
+  const url = `https://search.codal.ir/api/search/v2/q?TracingNo=${encodeURIComponent(codalPilotLastTracingNo)}`;
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
 async function runCodalPilot() {
   const runButton = $('codalPilotRunBtn');
   const status = $('codalPilotStatus');
   const output = $('codalPilotOutput');
   if (!runButton || !status || !output) return;
   runButton.disabled = true;
-  status.textContent = 'در حال دریافت پیوست‌های اطلاعیه منتخب، خواندن صفحات PDF و استخراج سرنخ‌های مالی...';
+  codalPilotLastTracingNo = '';
+  const manualSearchButtonAtStart = $('codalPilotOpenSearchBtn');
+  if (manualSearchButtonAtStart) manualSearchButtonAtStart.disabled = true;
+  status.textContent = 'در حال دریافت اطلاعات ناشر، پیوند اطلاعیه و محتوای گزارش کدال...';
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.78-codal-raw-notice-attachment-schema-audit',
+    version: 'v6.2.79-codal-letter-serial-bridge-diagnostics',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -9123,6 +9134,37 @@ async function runCodalPilot() {
       report.checks.specificPreparedData = { transportOk: false, error: error.message };
     }
 
+    // A1) Probe the documented TSETMC publisher lookup independently. It may identify the publisher,
+    // but it must never be treated as a source of LetterSerial unless the raw response actually contains one.
+    try {
+      const publisherPath = `/Codal/GetCodalPublisherBySymbol/${encodeURIComponent('فولاد')}`;
+      const publisherPayload = await api(publisherPath, 16000);
+      const publisherInventory = codalPilotRawContentShape(publisherPayload, 4);
+      const publisherSerialFields = [];
+      const scanPublisher = (node, prefix = '', depth = 0) => {
+        if (!node || typeof node !== 'object' || depth > 4 || publisherSerialFields.length >= 40) return;
+        for (const [key, value] of Object.entries(node)) {
+          const keyPath = prefix ? `${prefix}.${key}` : key;
+          if (/(serial|letter|tracing|url|excel|report|publisher|company|id)/i.test(key)) {
+            if (value === null || ['string','number','boolean'].includes(typeof value)) publisherSerialFields.push({keyPath, type:value === null ? 'null' : typeof value, value:String(value).slice(0,180)});
+            else if (value && typeof value === 'object') scanPublisher(value, keyPath, depth + 1);
+          }
+        }
+      };
+      scanPublisher(publisherPayload);
+      report.checks.codalPublisherLookup = {
+        transportOk: true,
+        requestedPath: publisherPath,
+        rawResponseShape: publisherInventory,
+        relevantFields: publisherSerialFields,
+        letterSerialPresentInPublisherResponse: publisherSerialFields.some(x => /serial/i.test(x.keyPath) && x.value && x.value !== 'null'),
+        diagnosticOnly: true,
+        note: 'این مسیر فقط برای بررسی اطلاعات ناشر است. هیچ شناسه ناشر، id یا شماره دیگری به‌عنوان LetterSerial استفاده نمی‌شود.'
+      };
+    } catch (error) {
+      report.checks.codalPublisherLookup = { transportOk: false, error: error.message || String(error), diagnosticOnly: true };
+    }
+
     await sleep(300);
 
     // B) Compare with the global prepared-notice feed to detect missing recent records.
@@ -9227,6 +9269,9 @@ async function runCodalPilot() {
     } : { status:'no_exact_issuer_financial_notice_in_window', monthlyControlNotice: monthlyAttachmentCandidate ? {title:monthlyAttachmentCandidate.title,tracingNo:monthlyAttachmentCandidate.tracingNo} : null };
 
     if (tracingNo) {
+      codalPilotLastTracingNo = String(tracingNo);
+      const manualSearchButton = $('codalPilotOpenSearchBtn');
+      if (manualSearchButton) manualSearchButton.disabled = false;
       try {
         const attachmentPayload = await api(`/Codal/GetFileAttachmentByTracingNo/${encodeURIComponent(tracingNo)}`, 18000);
         const attachments = responseArray(attachmentPayload, ['fileAttachment', 'attachments']);
@@ -9565,7 +9610,9 @@ async function runCodalPilot() {
           status: codalSearch.status,
           contentType: codalSearch.contentType,
           responsePreview: codalSearch.text.slice(0, 1000),
-          letterSerialFound: Boolean(serial)
+          letterSerialFound: Boolean(serial),
+          manualOpenUrl: searchUrl,
+          note: 'در صورت خطای fetch، همین نشانی را با دکمه بازکردن پاسخ مستقیم در زبانه جدید مرورگر آزمایش کنید؛ بازشدن صفحه به‌تنهایی هنوز استخراج خودکار سریال در برنامه نیست.' 
         };
         if (serial) {
           try {
@@ -9586,7 +9633,8 @@ async function runCodalPilot() {
         report.checks.codalSearch = {
           transportOk: false,
           error: error.message,
-          explanation: 'Failed to fetch علت را به‌تنهایی مشخص نمی‌کند؛ CORS، DNS/TLS، محدودیت شبکه یا حفاظت ضدربات می‌توانند مطرح باشند.'
+          manualOpenUrl: `https://search.codal.ir/api/search/v2/q?TracingNo=${encodeURIComponent(tracingNo)}`,
+          explanation: 'Failed to fetch علت را به‌تنهایی مشخص نمی‌کند؛ CORS، DNS/TLS، محدودیت شبکه یا حفاظت ضدربات می‌توانند مطرح باشند. برای تفکیک خطای خواندن بین‌دامنه‌ای از عدم دسترسی شبکه، نشانی مستقیم با دکمه جداگانه قابل بازشدن است.'
         };
       }
     } else {
