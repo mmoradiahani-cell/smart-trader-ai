@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Smart Trader AI v6.2.75</title>
+  <title>Smart Trader AI v6.2.76</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -654,7 +654,7 @@
     <small id="saved"></small>
   </section>
 
-  <p class="muted"><small>Smart Trader AI v6.2.75 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
+  <p class="muted"><small>Smart Trader AI v6.2.76 | منبع: API عمومی TSETMC و درگاه tse.ir | فقط خواندن اطلاعات؛ تازگی snapshot زنده، غنی‌سازی نوع ابزار در جست‌وجو، بازطراحی بصری رابط کاربری بدون تغییر در موتور تحلیل</small></p>
 </main>
 
 <script>
@@ -8914,6 +8914,30 @@ async function codalPilotExtractPdfContent(bytes, fileMeta, selectedNotice) {
   }
 }
 
+function codalPilotRawContentShape(value, maxDepth = 3) {
+  const fields = [];
+  const walk = (node, prefix = '', depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > maxDepth || fields.length >= 120) return;
+    for (const [key, child] of Object.entries(node)) {
+      const keyPath = prefix ? `${prefix}.${key}` : key;
+      if (child === null || ['string', 'number', 'boolean'].includes(typeof child)) {
+        if (/(html|excel|file|content|serial|letter|report|attach|tracing|roworder|mime|type|url|path|name|id)/i.test(key)) {
+          fields.push({ keyPath, type: child === null ? 'null' : typeof child, value: String(child).slice(0, 220) });
+        }
+      } else if (Array.isArray(child)) {
+        fields.push({ keyPath, type: 'array', length: child.length, firstItemKeys: child[0] && typeof child[0] === 'object' ? Object.keys(child[0]).slice(0, 40) : [] });
+        if (child.length && child[0] && typeof child[0] === 'object') walk(child[0], `${keyPath}[0]`, depth + 1);
+      } else {
+        fields.push({ keyPath, type: 'object', keys: Object.keys(child).slice(0, 40) });
+        walk(child, keyPath, depth + 1);
+      }
+      if (fields.length >= 120) return;
+    }
+  };
+  walk(value);
+  return { rootKeys: value && typeof value === 'object' ? Object.keys(value) : [], fields, truncated: fields.length >= 120 };
+}
+
 async function codalPilotFetchBinary(path, timeoutMs = 22000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -8958,7 +8982,7 @@ async function runCodalPilot() {
   output.textContent = 'شروع آزمایش...';
   const report = {
     pilot: 'Smart Trader AI — Codal statement linkage & content validation pilot',
-    version: 'v6.2.75-codal-raw-notice-field-map-diagnostics',
+    version: 'v6.2.76-codal-html-attachment-content-probe',
     symbol: 'فولاد',
     insCode: '46348559193224090',
     executedAt: new Date().toISOString(),
@@ -9206,6 +9230,8 @@ async function runCodalPilot() {
       try {
         const attachmentPayload = await api(`/Codal/GetFileAttachmentByTracingNo/${encodeURIComponent(tracingNo)}`, 18000);
         const attachments = responseArray(attachmentPayload, ['fileAttachment', 'attachments']);
+        report.checks.attachmentResponseRawShape = codalPilotRawContentShape(attachmentPayload);
+        report.checks.attachmentRawItemShapes = attachments.slice(0, 12).map((rawItem, index) => ({ index, shape: codalPilotRawContentShape(rawItem) }));
         const attachmentChecks = [];
         const attachmentProcessingLimit = 12;
         for (const item of attachments.slice(0, attachmentProcessingLimit)) {
@@ -9252,9 +9278,26 @@ async function runCodalPilot() {
               htmlSignatureConsistent: extensionSuggestsHtml ? /^\s*(?:<!doctype|<html|<table|<div)/i.test(binary.signatureAscii || '') : null,
               contentParsingStatus: extensionSuggestsExcel ? 'workbook_binary_detected_parser_not_implemented' : extensionSuggestsHtml ? 'html_binary_detected_parser_not_implemented' : extensionSuggestsPdf ? (pdfExtraction?.parseOk ? 'pdf_text_extracted' : 'pdf_text_not_extracted') : 'format_not_supported_by_current_pilot'
             };
+            let htmlExtraction = null;
+            if (extensionSuggestsHtml && binary.ok) {
+              try {
+                const htmlText = new TextDecoder('utf-8').decode(binary.bytes);
+                const htmlPreview = codalPilotTablePreview(htmlText);
+                htmlExtraction = {
+                  parsed: true,
+                  decodedCharacterCount: htmlText.length,
+                  tableCount: htmlPreview.tableCount,
+                  title: htmlPreview.title,
+                  tablePreview: htmlPreview.preview,
+                  contentCluePreview: htmlText.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200)
+                };
+              } catch (htmlError) {
+                htmlExtraction = { parsed: false, error: htmlError.message || String(htmlError) };
+              }
+            }
             const binaryReport = { ...binary };
             delete binaryReport.bytes;
-            attachmentChecks.push({ ...meta, binary: binaryReport, fileFormatEvidence, pdfSignatureMatchesExtension: extensionSuggestsPdf ? Boolean(binary.looksLikePdf) : null, pdfExtraction });
+            attachmentChecks.push({ ...meta, requestedContentPath: `/Codal/GetAttachmentContentFileByTracingNoAndRowOrder/${encodeURIComponent(tracingNo)}/${encodeURIComponent(item.rowOrder)}`, binary: binaryReport, fileFormatEvidence, htmlExtraction, pdfSignatureMatchesExtension: extensionSuggestsPdf ? Boolean(binary.looksLikePdf) : null, pdfExtraction });
           } catch (error) {
             attachmentChecks.push({ ...meta, binary: { ok: false, error: error.message }, pdfSignatureMatchesExtension: false, pdfExtraction: null });
           }
@@ -9431,10 +9474,13 @@ async function runCodalPilot() {
       excelAttachmentsDeclaredByNotice: Number(attachmentCandidate?.hasExcel || 0),
       htmlFilesFoundInAttachmentIndex: (report.checks.attachments?.items || []).filter(row => row.fileFormatEvidence?.extensionSuggestsHtml).length,
       excelFilesFoundInAttachmentIndex: (report.checks.attachments?.items || []).filter(row => row.fileFormatEvidence?.extensionSuggestsExcel).length,
-      htmlContentParsed: false,
+      htmlContentParsed: (report.checks.attachments?.items || []).some(row => row.htmlExtraction?.parsed === true),
+      htmlParsedAttachmentCount: (report.checks.attachments?.items || []).filter(row => row.htmlExtraction?.parsed === true).length,
       excelWorkbookContentParsed: false,
-      status: 'availability_and_signature_diagnostics_only',
-      note: 'وجود hasHtml/hasExcel در رکورد اطلاعیه، به‌تنهایی فایل قابل‌دریافت یا محتوای قابل‌خواندن را ثابت نمی‌کند. این نسخه فقط نوع اعلام‌شده، فراداده پیوست و امضای باینری را ثبت می‌کند؛ استخراج جدول HTML و سلول‌های XLS/XLSX هنوز پیاده‌سازی نشده و هیچ داده‌ای با PDF تطبیق داده نمی‌شود.'
+      excelParserStatus: 'not_implemented',
+      attachmentRawShapeCaptured: Boolean(report.checks.attachmentResponseRawShape),
+      status: (report.checks.attachments?.items || []).some(row => row.htmlExtraction?.parsed === true) ? 'html_content_obtained_excel_parser_not_implemented' : 'availability_and_content_route_diagnostics',
+      note: 'این نسخه ساختار خام پاسخ و فیلدهای واقعی هر پیوست را ثبت می‌کند. اگر مسیر شناخته‌شده دریافت پیوست، فایل HTML برگرداند، متن و جدول‌های آن واقعاً استخراج می‌شوند. برای Excel هنوز هیچ LetterSerial یا مسیر جدیدی حدس زده نمی‌شود و پارسر XLS/XLSX پیاده‌سازی نشده است؛ هیچ داده‌ای نیز با PDF تطبیق نهایی نمی‌شود.'
     };
     const attachmentLinkedStatementCandidates = attachmentRowsByTracingNo.filter(row => {
       const evidence = row.pdfExtraction?.evidence;
